@@ -42,6 +42,7 @@
 #include <zlib.h>
 
 #include <algorithm>
+#include <bit>
 #include <iterator>
 #include <chrono>
 #include <cmath>
@@ -81,6 +82,21 @@ static std::string SaidOfScene(const std::string &said) {
 namespace port {
 
 namespace {
+    // Values written to a file little-endian, as a WAV file has them, on a big-endian machine too (AmigaOS on PowerPC)
+    template <typename T> void WriteLittle(FILE *f, const T *values, size_t count) {
+        if constexpr (std::endian::native == std::endian::little) {
+            fwrite(values, sizeof(T), count, f);
+        } else {
+            std::vector<uint8_t> bytes(sizeof(T) * count);
+            for (size_t i = 0; i < count; i++) {
+                const auto *from = reinterpret_cast<const uint8_t *>(&values[i]);
+                for (size_t k = 0; k < sizeof(T); k++) {
+                    bytes[i * sizeof(T) + k] = from[sizeof(T) - 1 - k];
+                }
+            }
+            fwrite(bytes.data(), 1, bytes.size(), f);
+        }
+    }
     // The Overlay opacity: everything the port draws over the picture (labels keep brighter ink than their backplates on
     // busy stages)
     constexpr HudOpacity kOverlayOpacity[] = {{112, 232}, {64, 190}, {220, 255}};
@@ -1881,16 +1897,33 @@ uint32_t Port::StateHash() const {
     const Machine &m = *machine;
     uLong h = crc32(0, nullptr, 0);
     auto add = [&](const void *p, size_t size) { h = crc32(h, static_cast<const Bytef *>(p), static_cast<uInt>(size)); };
+    // (values wider than a byte hashed in little-endian order, as on x86 and ARM, so that a big-endian machine's log,
+    // AmigaOS's on PowerPC, is the same as theirs)
+    auto addValues = [&](const auto *p, size_t count) {
+        using T = std::remove_cv_t<std::remove_pointer_t<decltype(p)>>;
+        if constexpr (std::endian::native == std::endian::little || sizeof(T) == 1) {
+            add(p, sizeof(T) * count);
+        } else {
+            for (size_t i = 0; i < count; i++) {
+                const auto *bytes = reinterpret_cast<const uint8_t *>(&p[i]);
+                uint8_t reversed[sizeof(T)];
+                for (size_t k = 0; k < sizeof(T); k++) {
+                    reversed[k] = bytes[sizeof(T) - 1 - k];
+                }
+                add(reversed, sizeof(T));
+            }
+        }
+    };
     if (opt.hashPicture) {
-        add(m.Picture(), sizeof(uint32_t) * m.PictureWidth() * Video::kHeight);
+        addValues(m.Picture(), static_cast<size_t>(m.PictureWidth()) * Video::kHeight);
         return static_cast<uint32_t>(h);
     }
-    add(m.cpu.d, sizeof(m.cpu.d));
-    add(m.cpu.a, sizeof(m.cpu.a));
-    add(&m.cpu.pc, sizeof(m.cpu.pc));
+    addValues(m.cpu.d, std::size(m.cpu.d));
+    addValues(m.cpu.a, std::size(m.cpu.a));
+    addValues(&m.cpu.pc, 1);
     const uint16_t sr = m.cpu.SR();
-    add(&sr, sizeof(sr));
-    add(&m.cpu.cycles, sizeof(m.cpu.cycles));
+    addValues(&sr, 1);
+    addValues(&m.cpu.cycles, 1);
     // (the work RAM only the picture uses left out: Game::pictureOnlyRam)
     const auto &pictureOnly = TheGame().pictureOnlyRam;
     size_t from = 0;
@@ -1923,16 +1956,16 @@ uint32_t Port::StateHash() const {
         add(m.soundCpu.r2, sizeof(m.soundCpu.r2));
         const uint16_t sound[] = {m.soundCpu.pc, m.soundCpu.sp, m.soundCpu.ix, m.soundCpu.iy, m.soundCpu.f, m.soundCpu.f2,
                                   m.soundCpu.refresh};
-        add(sound, sizeof(sound));
-        add(&m.soundCpu.cycles, sizeof(m.soundCpu.cycles));
+        addValues(sound, std::size(sound));
+        addValues(&m.soundCpu.cycles, 1);
     }
     if (!TheGame().pictureOnlyRegisters) { // (the CPS-A's: written only, and only for the picture: Game::pictureOnlyRegisters)
-        add(m.cpsA, sizeof(m.cpsA));
+        addValues(m.cpsA, std::size(m.cpsA));
     }
-    add(m.cpsB, sizeof(m.cpsB));
-    add(m.objectRegs, sizeof(m.objectRegs));
+    addValues(m.cpsB, std::size(m.cpsB));
+    addValues(m.objectRegs, std::size(m.objectRegs));
     if (!opt.hashNoPicture) {
-        add(m.Picture(), sizeof(uint32_t) * m.PictureWidth() * Video::kHeight);
+        addValues(m.Picture(), static_cast<size_t>(m.PictureWidth()) * Video::kHeight);
     }
     return static_cast<uint32_t>(h);
 }
@@ -7523,8 +7556,8 @@ int main(int argc, char **argv) {
                 const uint32_t bytes = static_cast<uint32_t>(music.size() * 4), rate = static_cast<uint32_t>(musicRate);
                 const uint32_t header[11] = {0x46464952, 36 + bytes, 0x45564157, 0x20746D66, 16,      0x00020003,
                                              rate,       rate * 8,   0x00200008, 0x61746164, bytes};
-                fwrite(header, 4, 11, f);
-                fwrite(music.data(), 4, music.size(), f);
+                port::WriteLittle(f, header, 11);
+                port::WriteLittle(f, music.data(), music.size());
                 fclose(f);
             }
         }
@@ -7533,8 +7566,8 @@ int main(int argc, char **argv) {
                 const uint32_t bytes = static_cast<uint32_t>(sound.size() * 2), rate = QSound::kSampleRate;
                 const uint32_t header[11] = {0x46464952, 36 + bytes, 0x45564157, 0x20746D66, 16,      0x00020001,
                                              rate,       rate * 4,   0x00100004, 0x61746164, bytes};
-                fwrite(header, 4, 11, f);
-                fwrite(sound.data(), 2, sound.size(), f);
+                port::WriteLittle(f, header, 11);
+                port::WriteLittle(f, sound.data(), sound.size());
                 fclose(f);
             }
         }
