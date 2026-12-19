@@ -6438,6 +6438,8 @@ void Port::Finish() {
     if (net && !connecting) {
         net->Leave();
         net->Report(true);
+    } else if (net && !net->Hosting()) {
+        net->Leave(); // (gone before the match began: the host told, rather than left to notice)
     }
     if (hashFile) {
         fclose(hashFile);
