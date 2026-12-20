@@ -81,6 +81,9 @@ struct GameInfo {
     // Its cover for the Library (game.cfg's cover: its flyer's file name in libretro's MAME thumbnails, Collection::covers_url; "":
     // none; launcher::CollectionGame::cover_name)
     const char* cover;
+    // When it went into the port (game.cfg's added: "YYYY-MM-DD HH:MM", its game.cfg's first commit; ""): the Library's
+    // Sort > Date added (launcher::CollectionGame::added)
+    const char* added;
 };
 #ifdef LAUNCHER_COLLECTION
 const GameInfo* game_of_set(const char* set);
@@ -750,6 +753,7 @@ const launcher::Collection& launcher::describe_collection() {
             c.games.back().mod_url = *game.mod_url ? game.mod_url : nullptr;
             c.games.back().version_of = *game.version_of ? game.version_of : nullptr;
             c.games.back().cover_name = *game.cover ? game.cover : nullptr;
+            c.games.back().added = *game.added ? game.added : nullptr;
         }
         // (the Library's links, above its filters: the community's and the source's)
         c.repo_url = "https://github.com/tmcleroy/cps2recomp";
