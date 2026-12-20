@@ -69,6 +69,21 @@ for how split, merged and non-merged sets work and why files may be missing.
 | [**Street Fighter II: Hyper Fighting CSL Edition**](games/sf2hf_csl/README.md) (CPS-1 mod) | `sf2hf_csl` (Corner Store Legends Edition) | Hyper Fighting mod: ~20 colours per fighter, 2P stage select, stun/reversal callouts, cleaned-up stages |
 | [**Street Fighter II: Hyper Fighting CSL Remix Edition**](games/sf2hf_cslr/README.md) (CPS-1 mod) | `sf2hf_cslr` (CSL Remix Edition) | Hyper Fighting balance mod, the first CSL mod: more even characters, Super Turbo dizzy, the CSL extras |
 | [**Ghouls'n Ghosts**](games/ghouls/README.md) (1988, CPS-1) | `ghouls` (World), [`daimakair`](games/daimakair/README.md) (Japan, resale) | Platform game; classic CPS-1 with YM2151 and OKI sound |
+| [**Strider**](games/strider/README.md) (1989, CPS-1) | `strider` (USA, B-Board 89624B-2) | Platform game: Strider Hiryu, with the CPS-1's starfield |
+| [**Forgotten Worlds**](games/forgottn/README.md) (1988, CPS-1) | `forgottn` (World, newer) | Shoot-'em-up: two players, each aiming with a dial (or two buttons), with the starfield |
+| [**U.N. Squadron**](games/unsquad/README.md) (1989, CPS-1) | `unsquad` (USA) | Horizontal shoot-'em-up: two players, a shop between missions |
+| [**Willow**](games/willow/README.md) (1989, CPS-1) | `willow` (World) | Platform game, after the film |
+| [**Magic Sword**](games/msword/README.md) (1990, CPS-1) | `msword` (World 900725) | Action game: fifty floors of a tower, allies to free |
+| [**Mercs**](games/mercs/README.md) (1990, CPS-1) | `mercs` (World 900302) | Run-and-gun: three players, shown upright |
+| [**Knights of the Round**](games/knights/README.md) (1991, CPS-1) | `knights` (World 911127) | Beat-'em-up: three players who level up |
+| [**Three Wonders**](games/3wonders/README.md) (1991, CPS-1) | `3wonders` (World 910520) | Three games in one: a platform game, a shoot-'em-up and a puzzle game |
+| [**Carrier Air Wing**](games/cawing/README.md) (1990, CPS-1) | `cawing` (World 901012) | Horizontal shoot-'em-up: two players, three jets |
+| [**Mega Twins**](games/mtwins/README.md) (1990, CPS-1) | `mtwins` (World 900619) | Platform game: two players |
+| [**Nemo**](games/nemo/README.md) (1990, CPS-1) | `nemo` (World 901130) | Platform game: Little Nemo in Slumberland |
+| [**Varth: Operation Thunderstorm**](games/varth/README.md) (1992, CPS-1) | `varth` (World 920714) | Vertical shoot-'em-up: two players, shown upright |
+| [**Dynasty Wars**](games/dynwar/README.md) (1989, CPS-1) | `dynwar` (USA, B-Board 89624B-?) | Beat-'em-up on horseback: two players |
+| [**Mega Man: The Power Battle**](games/megaman/README.md) (1995, CPS-1) | `megaman` (CPS1, USA 951006) | One-on-one against the robot masters: two players |
+| [**Pang! 3**](games/pang3/README.md) (1995, CPS-1) | `pang3` (Europe 950601) | Puzzle shoot-'em-up by Mitchell: two players, its settings kept in the board's EEPROM |
 | [**Cadillacs and Dinosaurs**](games/dino/README.md) (1993, CPS-1) | `dino` (World 930201), [`dinoj`](games/dinoj/README.md) (Japan 930201) | Beat-'em-up: three players, a stage to start at, score attack |
 | [**The Punisher**](games/punisher/README.md) (1993, CPS-1) | `punisheru` (USA 930422), [`punisherj`](games/punisherj/README.md) (Japan 930422) | Beat-'em-up: two players, a stage to start at, score attack |
 | [**Warriors of Fate**](games/wof/README.md) (1992, CPS-1) | `wof` (World 921031) | Beat-'em-up: three players (four with the port's own fourth), widescreen, a round to start at, score attack, stage viewer |
@@ -360,7 +375,7 @@ The repository holds no game data and nothing derived from it.
 
 This project is not affiliated with, endorsed by, or sponsored by Capcom or Marvel. *Street Fighter*, *Super Puzzle
 Fighter*, *Super Gem Fighter*, *Pocket Fighter*, *Vampire Savior*, *Vampire Hunter*, *Night Warriors*, *Darkstalkers*, *Mega Man*,
-*Ghouls'n Ghosts*, *Strider*, *Captain Commando*, *The King of Dragons*, *Cyberbots*, *Giga Wing*, *Mars Matrix*, *Progear*, *Dimahoo*, *1941: Counter Attack*, *19XX: The War Against Destiny* and *1944: The Loop Master* are trademarks of Capcom Co., Ltd.; *X-Men*, *Marvel Super Heroes*,
-*The Punisher* and their characters are trademarks of Marvel Characters, Inc.; *Alien vs. Predator*, *Cadillacs and Dinosaurs* and
-*Warriors of Fate* are trademarks of their owners; "CPS-1", "CPS-2" and "QSound" are names and trademarks of their
+*Ghouls'n Ghosts*, *Strider*, *Forgotten Worlds*, *U.N. Squadron*, *Magic Sword*, *Mercs*, *Knights of the Round*, *Three Wonders*, *Carrier Air Wing*, *Mega Twins*, *Varth*, *Dynasty Wars*, *Captain Commando*, *The King of Dragons*, *Cyberbots*, *Giga Wing*, *Mars Matrix*, *Progear*, *Dimahoo*, *1941: Counter Attack*, *19XX: The War Against Destiny* and *1944: The Loop Master* are trademarks of Capcom Co., Ltd.; *X-Men*, *Marvel Super Heroes*,
+*The Punisher* and their characters are trademarks of Marvel Characters, Inc.; *Alien vs. Predator*, *Cadillacs and Dinosaurs*,
+*Warriors of Fate*, *Willow*, *Nemo* and *Pang! 3* are trademarks of their owners; "CPS-1", "CPS-2" and "QSound" are names and trademarks of their
 owners, used here only to say what the programs work with.
