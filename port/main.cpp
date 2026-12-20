@@ -785,6 +785,9 @@ static void SideArtBlurFeature() {
 #endif
 
 void RegisterPortFeatures() {
+#ifdef GAME_VERTICAL
+    TheGame().vertical = true; // (game.cfg's vertical: the monitor stood on end, for a game with no sources of its own)
+#endif
     // Match replays (match_replay.h), for a game that says when a round is fought: the Replays tab's switch, and the
     // Replay viewer page's switches for the training readouts while one is watched (each the readout's own choices)
     if (TheGame().fighting) {
