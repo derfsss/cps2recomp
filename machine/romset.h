@@ -72,7 +72,9 @@ struct Board {
     // CPS-B's range: `board = cps1-classic in34=36,38`; 0: none, and 800176 gives Street Fighter II's kicks)
     uint8_t players34[2] = {0, 0};
     // The chip's ID register, which some games check as they start (MAME's first two values for the chip: the
-    // register's offset and what it reads; 0: none): two more values after cps_b's nine
+    // register's offset and what it reads): two more values after cps_b's nine; hasId: they were given (the offset
+    // can be 0, as Carrier Air Wing's CPS-B-16 has it)
+    bool hasId = false;
     uint8_t idRegister = 0;
     uint16_t idValue = 0;
     uint32_t gfxBanks[4] = {};

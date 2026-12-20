@@ -460,6 +460,7 @@ RomList ParseRomList(const char *program, const char *graphics, const char *soun
             at = end;
         }
         if (count == 11) {
+            list.board.hasId = true;
             list.board.idRegister = static_cast<uint8_t>(values[9]);
             list.board.idValue = static_cast<uint16_t>(values[10]);
         }
