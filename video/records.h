@@ -73,6 +73,7 @@ namespace native_video {
         uint16_t maps[3] = {}, rows = 0, scroll[3][2] = {}, rowOffset = 0, videoControl = 0, layerControl = 0;
         uint16_t xOffset = 0, yOffset = 0;
         uint16_t masks[4] = {}; // (a CPS-1's: its four priority masks, the pens of a screen in front of the objects)
+        uint16_t stars[4] = {}; // (a CPS-1's with a starfield: CPS-A's stars 1 and 2, across and down; video/stars.h)
         bool operator==(const Layers &) const = default;
         void Describe(const Layers &other, FILE *out) const;
     };
@@ -98,6 +99,7 @@ namespace native_video {
         unsigned frontLevel = 0;
         // (the scene export's, port/scene.h: each pixel's front object, 1 + its entry (0 none), lines of the picture's width)
         uint16_t *objectEntries = nullptr;
+        uint64_t frame = 0; // (the machine's frame: a CPS-1's stars blink by it, video/stars.h)
     };
 
     // The board's side: the upload the palette chip makes now, from its registers and video RAM
@@ -110,8 +112,9 @@ namespace native_video {
                              const uint8_t *second = nullptr);
     // ... the layers a line is drawn with, from CPS-A's and CPS-B's registers and the object registers (the game's side
     // makes them the same way, from what the game said to each)
+    // (`stars`: a CPS-1 with a starfield, whose stars' registers are read too)
     Layers DecodeLayers(const uint16_t *cpsA, const uint16_t *cpsB, const uint16_t *objectRegs, uint8_t layerControl,
-                        const uint8_t *masks = nullptr);
+                        const uint8_t *masks = nullptr, bool stars = false);
     // A CPS-1's object list: 256 entries in video RAM where CPS-A's first register says (Video::LatchObjectsCps1); the
     // rest of the record's words 0
     // (base and kept: as Video::LatchObjectsCps1's)

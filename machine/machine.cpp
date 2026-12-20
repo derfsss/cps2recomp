@@ -67,6 +67,7 @@ Machine::Machine(const RomSet &roms)
     sources.cpsB = cpsB;
     sources.objectRegs = objectRegs;
     sources.board = roms.board;
+    sources.frame = &frame;
     video = Video(sources);
     eeprom.eightBit = m_cps1;
     std::copy(std::begin(roms.board.dip), std::end(roms.board.dip), dip);
@@ -85,7 +86,7 @@ Machine::Machine(const RomSet &roms)
     nativeVideo.layerControl = roms.board.layerControl;
     nativeVideo.cps1Masks = m_cps1 ? m_roms.board.priority : nullptr;
     if (m_cps1) {
-        nativeVideo.SetCps1(m_roms.board.enable);
+        nativeVideo.SetCps1(m_roms.board.enable, m_roms.board.stars, m_roms.board.starsAt);
         // (its graphics mapper as a table, for the picture from the records and the GPU's)
         if (!MakeGfxTable(m_roms.board, m_gfxTable)) {
             fprintf(stderr, "game.cfg's gfx_map: a range that is not whole steps of %X: the picture from the records has no map\n",
@@ -237,6 +238,9 @@ void Machine::RunFrame() {
     } while (m_line != kBlankingLine);
     m_panelDrawn = m_panelDrawing;
     soundtrack.Frame();
+    if (m_roms.board.dial) {
+        DialFrame();
+    }
     frame++;
     // (CPS2RECOMP_BUS_LOG=FILE: each frame's bus waits and DMA clocks, with the board's timing; docs/TIMING.md)
     static FILE *busLog = getenv("CPS2RECOMP_BUS_LOG") ? fopen(getenv("CPS2RECOMP_BUS_LOG"), "w") : nullptr;
@@ -374,7 +378,8 @@ void Machine::RunLine() {
     if (nativeVideo.checking && m_line >= Video::kFirstLine && m_line < Video::kFirstLine + Video::kHeight) {
         // (the registers the line is drawn with, as the game's side has them: --video check)
         nativeVideo.frame = frame;
-        nativeVideo.BoardLayers(native_video::DecodeLayers(cpsA, cpsB, objectRegs, m_roms.board.layerControl, nativeVideo.cps1Masks),
+        nativeVideo.BoardLayers(native_video::DecodeLayers(cpsA, cpsB, objectRegs, m_roms.board.layerControl, nativeVideo.cps1Masks,
+                                                                  m_roms.board.stars[0] || m_roms.board.stars[1]),
                                 m_line - Video::kFirstLine);
     }
     if (drawing && m_line >= Video::kFirstLine && m_line < Video::kFirstLine + Video::kHeight) {
@@ -912,9 +917,37 @@ void Machine::WriteRegister(uint32_t address, uint16_t value, uint16_t mask) {
 // 800000: players 1 (low byte) and 2 (high): the stick and three buttons each. 800018: the system's switches in the
 // high byte (coins 1 and 2, the service button, Start 1 and 2, the test switch). F1C000, F1C002: players 3 and 4,
 // with their coin and Start (in both bytes). F1C006: the settings memory's data out. All 0 while pressed.
+// Each frame, the dials (Board::dial) as the players' buttons 2 and 3 turn them (MAME counts a dial's keys each frame)
+void Machine::DialFrame() {
+    for (int n = 0; n < 2; n++) {
+        if (players[n] & 0x20) {
+            m_dial[n] = static_cast<uint16_t>(m_dial[n] - kDialStep);
+        }
+        if (players[n] & 0x40) {
+            m_dial[n] = static_cast<uint16_t>(m_dial[n] + kDialStep);
+        }
+    }
+}
+
 uint16_t Machine::ReadCps1(uint32_t address) {
     const uint16_t p1 = players[0], p2 = players[1];
-    auto stick = [](uint16_t p) { return static_cast<uint16_t>(p & 0x7F); };
+    // (with dials, buttons 2 and 3 turn them and are not buttons to the game: Board::dial)
+    const uint16_t buttons = m_roms.board.dial ? 0x1F : 0x7F;
+    auto stick = [buttons](uint16_t p) { return static_cast<uint16_t>(p & buttons); };
+    if (m_roms.board.dial && address >= 0x800050 && address < 0x800060) {
+        // The uPD4701's counters, a byte each in the low byte: 800052 player 1's low eight bits, 800054 its high four
+        // (and the switches, none wired, above them); 80005A and 80005C player 2's
+        const int which = address >= 0x800058 ? 1 : 0;
+        const uint16_t count = static_cast<uint16_t>((m_dial[which] - m_dialStart[which]) & 0xFFF);
+        const uint32_t low = which ? 0x80005A : 0x800052;
+        if (address == low) {
+            return static_cast<uint16_t>(0xFF00 | (count & 0xFF));
+        }
+        if (address == low + 2) {
+            return static_cast<uint16_t>(0xFF00 | (count >> 8));
+        }
+        return 0xFFFF;
+    }
     if (address >= 0x800000 && address < 0x800008) {
         // (players 3 and 4's third button is in the bit over players 1 and 2's: Slam Masters)
         auto third = [](uint16_t p) { return static_cast<uint16_t>((p & 0x40) << 1); };
@@ -1009,6 +1042,12 @@ void Machine::WriteCps1(uint32_t address, uint16_t value, uint16_t mask) {
     auto combine = [&](uint16_t &reg) {
         reg = static_cast<uint16_t>((reg & ~mask) | (value & mask));
     };
+    if (m_roms.board.dial && (address == 0x800040 || address == 0x800048) && (mask & 0x00FF)) {
+        // (the uPD4701's counter resets: 800041 player 1's, 800049 player 2's)
+        const int which = address == 0x800048 ? 1 : 0;
+        m_dialStart[which] = m_dial[which];
+        return;
+    }
     if (address >= 0x800100 && address < 0x800140) {
         const unsigned index = (address & 0x3E) / 2;
         combine(cpsA[index]);
@@ -1286,6 +1325,10 @@ void Machine::Serialize(Archive &ar) {
     ar.Pod(m_rasterInterrupt);
     ar.Pod(m_rasterCounter);
     ar.Pod(m_rasterReload);
+    if (m_roms.board.dial) {
+        ar.Pod(m_dial);
+        ar.Pod(m_dialStart);
+    }
     ar.Pod(m_objectBank);
     ar.Pod(m_soundRunning);
     ar.Pod(m_soundBank);

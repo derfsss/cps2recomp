@@ -118,8 +118,8 @@ public:
         m_raster.SetExtraGraphics(graphics, size);
     }
     // (a CPS-1: its layers' enable bits, Board::enable)
-    void SetCps1(const uint8_t *enable) {
-        m_raster.SetCps1(enable);
+    void SetCps1(const uint8_t *enable, const uint8_t *stars = nullptr, uint32_t starsAt = 0) {
+        m_raster.SetCps1(enable, stars, starsAt);
     }
     void SetPlus() {
         m_raster.SetPlus();

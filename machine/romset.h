@@ -48,6 +48,16 @@ struct Board {
     uint8_t priority[4] = {0x28, 0x2A, 0x2C, 0x2E};
     uint8_t paletteControl = 0x30;
     uint8_t enable[3] = {0x02, 0x04, 0x08};
+    // (a CPS-1 with a starfield, Strider's and Forgotten Worlds': the layer control's bits that switch its two layers of
+    // stars on, MAME's last two layer enable masks: `board = cps1-classic stars=30,30`; 0: none. video/stars.h; and where
+    // in the graphics the stars' bytes start, 0 unless "@ADDRESS" follows, hex, a multiple of 0x8000: MAME's ROM_COPY to
+    // its "stars" region, Forgotten Worlds' `stars=30,30@200000`)
+    uint8_t stars[2] = {0, 0};
+    uint32_t starsAt = 0;
+    // (a CPS-1 with dials, Forgotten Worlds': a NEC uPD4701 on the B-board counts each player's dial, read at 800052-55
+    // (player 1) and 80005A-5D (player 2), reset by writes to 800041 and 800049: `board = cps1-classic dial`. Buttons
+    // 2 and 3 turn a player's dial left and right; the game does not see them as buttons. Machine::DialFrame)
+    bool dial = false;
     // Pairs of files the program list starts with, each the even bytes then the odd ones of the same words (MAME's
     // ROM_LOAD16_BYTE: game.cfg's `board = cps1 pairs=N`); the rest of the list whole words as usual
     int programPairs = 0;
@@ -178,6 +188,11 @@ struct RomFile {
     // (graphics) "@ADDRESS" written before a file: its group of files starts at that address of the graphics, the
     // gap before it left empty (19XX: four small ROMs at 0, four larger ones at 0x800000). 0: follows the one before.
     size_t at = 0;
+    // (graphics) "name:crc>OFFSET.b" or ">OFFSET.w" (hex): the file goes where MAME's ROM_LOAD64_BYTE or ROM_LOAD64_WORD
+    // puts it, its bytes (or pairs of bytes) eight bytes apart from OFFSET: for a set whose files are not in whole groups
+    // (Forgotten Worlds'). A list with one such file has them all so. -1: none.
+    long long lane = -1;
+    bool laneWord = false;
 };
 // The set's files by part, from game.cfg's lists ("name:crc name:crc ...")
 struct RomList {

@@ -4,6 +4,7 @@
 #include "native_render.h"
 
 #include "../runtime/state.h"
+#include "stars.h"
 
 #include <cstring>
 
@@ -372,6 +373,12 @@ void Raster::LineCps1(int line, const Layers &layers, const uint8_t *videoRam, c
     }
     // The layer control's four places, back to front, the objects (0) among them
     const uint16_t control = layers.layerControl, videoControl = layers.videoControl;
+    // (the stars, over the backdrop and behind everything else: video/stars.h)
+    if (const unsigned starsOn = stars::On(control, m_stars)) {
+        size_t left;
+        const uint8_t *bytes = stars::Bytes(m_graphics, m_graphicsSize, m_starsAt, left);
+        stars::Line(bytes, left, starsOn, layers.stars, options.frame, rasterLine, kFirstColumn - options.side, width, pens);
+    }
     const unsigned order[4] = {(control >> 6) & 3u, (control >> 8) & 3u, (control >> 10) & 3u, (control >> 12) & 3u};
     for (int n = 0; n < 4; n++) {
         const unsigned layer = order[n];

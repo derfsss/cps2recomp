@@ -25,7 +25,10 @@
                          // bits 16-23 the stage's line under the line, Machine::guestShift)
 #define L_MASKS 24u      // (a CPS-1's: 4 words, its priority masks: the pens of a screen in front of the objects)
 #define L_PLUS 30u       // (a CPS+: a scroll tile with bit 9 of its attributes is in the second 32 MB of graphics)
-#define L_WORDS 32u
+#define L_STARS 31u      // (a CPS-1's stars, video/stars.h: bit 0 the first layer on, bit 1 the second; bits 8-11 the frame's
+                         // blink count of 16, bits 12-15 of 15; bits 16-31 where the stars' bytes start, in 0x8000s)
+#define L_STARS_SCROLL 32u // (4 words: CPS-A's stars 1 across and down, stars 2 across and down)
+#define L_WORDS 36u
 // (each line's tiles given beyond the board's columns: kOverrides of them, two words each)
 #define OVERRIDES 32u
 // (after the 224 lines' records: the graphics ROMs' size, in bytes; then another set's graphics' size, 0 if none)

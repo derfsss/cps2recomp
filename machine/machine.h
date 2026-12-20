@@ -320,6 +320,10 @@ private:
     uint64_t m_lineStart = 0;  // the CPU's cycle count at which the next line starts
     bool m_blankInterrupt = false, m_rasterInterrupt = false;
     uint16_t m_rasterCounter[3] = {}, m_rasterReload[3] = {};
+    // (Board::dial: each player's dial count, and where its counter was reset: the uPD4701's 12-bit counters)
+    static constexpr uint16_t kDialStep = 20; // (counts a frame a button turns the dial: MAME's key delta)
+    uint16_t m_dial[2] = {}, m_dialStart[2] = {};
+    void DialFrame();
     uint8_t m_objectBank = 0;
     bool m_soundRunning = false;
     uint8_t m_soundBank = 0;

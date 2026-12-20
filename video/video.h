@@ -34,6 +34,7 @@ public:
         const uint16_t *cpsB = nullptr;      // 32 registers
         const uint16_t *objectRegs = nullptr; // the six words at 0x400000
         Board board;                          // (a CPS-1's: the objects are in video RAM; its CPS-B's registers)
+        const uint64_t *frame = nullptr;      // (the machine's frame: a CPS-1's stars blink by it, video/stars.h)
     };
     explicit Video(const Sources &sources)
         : m_src(sources) {}
@@ -173,6 +174,7 @@ public:
         o.panelObject = panelObject;
         o.markFront = markFront;
         o.frontLevel = frontLevel;
+        o.frame = m_src.frame ? *m_src.frame : 0;
         return o;
     }
     // The picture --video check's picture drawn from the records is compared with: every one now (a CPS-2's or a

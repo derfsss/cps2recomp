@@ -65,11 +65,31 @@ public:
     }
     // A CPS-1 (its objects' list, its layers' order and their enable bits: Board::enable, the bits of the layer control
     // that switch scroll screens 1-3 on)
-    void SetCps1(const uint8_t *enable) {
+    // (`stars`: Board::stars, the bits that switch the starfield's two layers on; 0 none)
+    void SetCps1(const uint8_t *enable, const uint8_t *stars = nullptr, uint32_t starsAt = 0) {
         m_cps1 = true;
+        m_starsAt = starsAt;
         for (int n = 0; n < 3; n++) {
             m_enable[n] = enable[n];
         }
+        for (int n = 0; stars && n < 2; n++) {
+            m_stars[n] = stars[n];
+        }
+    }
+    bool HasStars() const {
+        return m_stars[0] || m_stars[1];
+    }
+    const uint8_t *Stars() const {
+        return m_stars;
+    }
+    uint32_t StarsAt() const {
+        return m_starsAt;
+    }
+    const uint8_t *GraphicsData() const {
+        return m_graphics;
+    }
+    size_t GraphicsSize() const {
+        return m_graphicsSize;
     }
     bool Cps1() const {
         return m_cps1;
@@ -157,6 +177,8 @@ private:
     bool m_cps1 = false, m_plus = false;
     const GfxTable *m_gfx = nullptr;
     uint8_t m_enable[3] = {2, 4, 8};
+    uint8_t m_stars[2] = {0, 0};
+    uint32_t m_starsAt = 0;
 };
 
 } // namespace cps2recomp::native_video

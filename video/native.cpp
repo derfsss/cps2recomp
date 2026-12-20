@@ -86,7 +86,8 @@ namespace native_video {
         }
     }
 
-    Layers DecodeLayers(const uint16_t *cpsA, const uint16_t *cpsB, const uint16_t *objectRegs, uint8_t layerControl, const uint8_t *masks) {
+    Layers DecodeLayers(const uint16_t *cpsA, const uint16_t *cpsB, const uint16_t *objectRegs, uint8_t layerControl, const uint8_t *masks,
+                        bool stars) {
         // (CPS-A's registers, by word: 1-3 the maps, 4 the row scroll's table, 6-11 the scrolls across and down,
         // 0x10 the row scroll's place, 0x11 the video control; video.cpp)
         Layers layers;
@@ -103,6 +104,9 @@ namespace native_video {
         layers.yOffset = objectRegs[5];
         for (int n = 0; masks && n < 4; n++) {
             layers.masks[n] = cpsB[masks[n] / 2];
+        }
+        for (int n = 0; stars && n < 4; n++) {
+            layers.stars[n] = cpsA[0x0C + n];
         }
         return layers;
     }
@@ -125,6 +129,10 @@ namespace native_video {
                 scroll[0][0], scroll[0][1], scroll[1][0], scroll[1][1], scroll[2][0], scroll[2][1], other.scroll[0][0], other.scroll[0][1],
                 other.scroll[1][0], other.scroll[1][1], other.scroll[2][0], other.scroll[2][1], layerControl, other.layerControl, xOffset,
                 yOffset, other.xOffset, other.yOffset);
+        if (stars[0] || stars[1] || stars[2] || stars[3] || other.stars[0] || other.stars[1] || other.stars[2] || other.stars[3]) {
+            fprintf(out, "  stars %04X,%04X %04X,%04X (the other: %04X,%04X %04X,%04X)\n", stars[0], stars[1], stars[2], stars[3],
+                    other.stars[0], other.stars[1], other.stars[2], other.stars[3]);
+        }
     }
 
     bool IsVideoRegister(uint32_t address) {
@@ -309,7 +317,7 @@ void NativeVideo::BoardLayers(const native_video::Layers &layers, int line) {
     if (!checking) {
         return;
     }
-    const native_video::Layers mine = native_video::DecodeLayers(m_cpsA, m_cpsB, m_objectRegs, layerControl, cps1Masks);
+    const native_video::Layers mine = native_video::DecodeLayers(m_cpsA, m_cpsB, m_objectRegs, layerControl, cps1Masks, m_raster.HasStars());
     if (mine == layers) {
         m_linesSame++;
         return;
@@ -511,7 +519,7 @@ bool NativeVideo::DrawLine(int line, uint32_t *out, const native_video::PictureO
     if (m_bank < 0) {
         return false;
     }
-    m_raster.Line(line, native_video::DecodeLayers(m_cpsA, m_cpsB, m_objectRegs, layerControl, cps1Masks), videoRam, options, out,
+    m_raster.Line(line, native_video::DecodeLayers(m_cpsA, m_cpsB, m_objectRegs, layerControl, cps1Masks, m_raster.HasStars()), videoRam, options, out,
                   scrollFromExtra);
     return true;
 }
@@ -526,7 +534,7 @@ void NativeVideo::BoardLine(int line, const uint32_t *pixels, const native_video
         m_frameComparable = comparable && m_bank >= 0;
     }
     if (m_inFrame) {
-        m_frameLayers[line] = native_video::DecodeLayers(m_cpsA, m_cpsB, m_objectRegs, layerControl, cps1Masks);
+        m_frameLayers[line] = native_video::DecodeLayers(m_cpsA, m_cpsB, m_objectRegs, layerControl, cps1Masks, m_raster.HasStars());
         // (the tiles the game's sources give beyond the board's columns, asked now, as the board's line asks them)
         m_raster.Overrides(line, m_frameLayers[line], videoRam, options, m_frameOverrides[line]);
         if (checking) {
@@ -546,7 +554,7 @@ void NativeVideo::BoardLine(int line, const uint32_t *pixels, const native_video
         return;
     }
     uint32_t mine[native_video::Raster::kMaxWidth];
-    m_raster.Line(line, native_video::DecodeLayers(m_cpsA, m_cpsB, m_objectRegs, layerControl, cps1Masks), videoRam, options, mine, scrollFromExtra);
+    m_raster.Line(line, native_video::DecodeLayers(m_cpsA, m_cpsB, m_objectRegs, layerControl, cps1Masks, m_raster.HasStars()), videoRam, options, mine, scrollFromExtra);
     const int width = native_video::Raster::kWidth + 2 * options.side;
     int x = 0;
     while (x < width && mine[x] == pixels[x]) {

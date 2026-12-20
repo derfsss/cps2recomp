@@ -5,6 +5,7 @@
 
 #include "../runtime/state.h"
 #include "records.h"
+#include "stars.h"
 
 #include <algorithm>
 #include <cstring>
@@ -14,7 +15,7 @@ namespace cps2recomp {
 namespace {
     // CPS-A registers (word index)
     enum { kScroll1Base = 1, kScroll2Base = 2, kScroll3Base = 3, kOtherBase = 4, kPaletteBase = 5 };
-    enum { kScroll1X = 6, kRowScrollOffset = 16, kVideoControl = 17 };
+    enum { kScroll1X = 6, kStars = 12, kRowScrollOffset = 16, kVideoControl = 17 };
     // (CPS-B registers: where the board has them, Board)
     // Object registers at 0x400000 (word index)
     enum { kObjPriority = 2, kObjXOffset = 4, kObjYOffset = 5 };
@@ -404,6 +405,13 @@ void Video::RenderLineCps1(int line, uint32_t *out) {
     const Board &board = m_src.board;
     const uint16_t control = m_src.cpsB[board.layerControl / 2];
     const uint16_t videoControl = m_src.cpsA[kVideoControl];
+    // (the stars, over the backdrop and behind everything else: video/stars.h)
+    if (const unsigned starsOn = stars::On(control, board.stars)) {
+        size_t left;
+        const uint8_t *bytes = stars::Bytes(m_src.graphics, m_src.graphicsSize, board.starsAt, left);
+        stars::Line(bytes, left, starsOn, &m_src.cpsA[kStars], m_src.frame ? *m_src.frame : 0, rasterLine, kFirstColumn - wide.side, width,
+                    pens);
+    }
     const unsigned order[4] = {(control >> 6) & 3u, (control >> 8) & 3u, (control >> 10) & 3u, (control >> 12) & 3u};
     for (int n = 0; n < 4; n++) {
         const unsigned layer = order[n];

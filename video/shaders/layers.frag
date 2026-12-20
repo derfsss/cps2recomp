@@ -99,6 +99,36 @@ bool Screen(uint which, uint x, uint line, uint l, out uint pen, out uint penVal
     return true;
 }
 
+// A CPS-1's star at the pixel, over the backdrop (video/stars.h's, a pixel at a time): the pen, or the backdrop's
+uint Stars(uint x, uint line, uint l) {
+    const uint on = lines[l + L_STARS];
+    uint pen = 0xBFFu;
+    if ((on & 3u) == 0u) {
+        return pen;
+    }
+    const uint rasterLine = line + 16u, rasterX = x + 64u - lines[l + L_SIDE];
+    for (uint layer = 0u; layer < 2u; layer++) {
+        if ((on & (1u << layer)) == 0u) {
+            continue;
+        }
+        // (the first layer: stars 2's registers, page 5, the byte at 8n + 4; the second: stars 1's, page 4, at 8n)
+        const uint sx = lines[l + L_STARS_SCROLL + (layer == 0u ? 2u : 0u)], sy = lines[l + L_STARS_SCROLL + (layer == 0u ? 3u : 1u)];
+        const uint u = (rasterX + sx) & 0x1FFu;
+        const uint offs = (u >> 5) * 256u + ((rasterLine + sy) & 0xFFu);
+        const uint at = (on >> 16) * 0x8000u + offs * 8u + (layer == 0u ? 4u : 0u);
+        if (at >= lines[L_GRAPHICS_SIZE]) {
+            continue;
+        }
+        const uint col = BYTE(graphics, at);
+        if ((col & 0x1Fu) == 0x0Fu || (col & 0x1Fu) != (u & 0x1Fu)) {
+            continue;
+        }
+        const uint count = (col & 0x80u) != 0u ? (on >> 12) & 0xFu : (on >> 8) & 0xFu;
+        pen = (layer == 0u ? 0xA00u : 0x800u) + ((col & 0xE0u) >> 1) + count;
+    }
+    return pen;
+}
+
 // A CPS-1's pixel: its layer control's four places back to front, the objects' (0) among them. Out: the pen of the
 // screens behind the objects (bits 0-11), whether the one just behind them has a pen there its tile's mask puts in front
 // of them (bit 12), that the objects are drawn (bit 13); and the pen of the screens in front of them (bits 16-27), if
@@ -106,7 +136,7 @@ bool Screen(uint which, uint x, uint line, uint l, out uint pen, out uint penVal
 uint Cps1(uint x, uint line, uint l) {
     const uint control = lines[l + L_LAYER_CONTROL], videoControl = lines[l + L_VIDEO_CONTROL];
     const uint enable = lines[l + L_ENABLE];
-    uint below = 0xBFFu, above = 0u, high = 0u;
+    uint below = Stars(x, line, l), above = 0u, high = 0u;
     bool passed = false, objects = false, anyAbove = false;
     for (uint n = 0u; n < 4u; n++) {
         const uint layer = (control >> (6u + 2u * n)) & 3u;

@@ -54,6 +54,11 @@ namespace {
             char *end;
             file.crc = static_cast<uint32_t>(strtoul(item.c_str() + colon + 1, &end, 16));
             file.highFirst = strcmp(end, "/be") == 0;
+            if (*end == '>') {
+                char *kind;
+                file.lane = static_cast<long long>(strtoull(end + 1, &kind, 16));
+                file.laneWord = strcmp(kind, ".w") == 0;
+            }
             const bool graphics = strncmp(end, "/gfx.", 5) == 0 && end[5] >= '0' && end[5] <= '7' && end[6] == '=';
             if (graphics || strncmp(end, "/snd=", 5) == 0) {
                 const std::string from = end + (graphics ? 7 : 5);
@@ -400,6 +405,9 @@ RomList ParseRomList(const char *program, const char *graphics, const char *soun
             if (word == "output_mirror") {
                 list.board.outputMirror = true;
             }
+            if (word == "dial") {
+                list.board.dial = true;
+            }
             // (hex register offsets, commas between: Board::multiply and players34)
             auto offsets = [&word](const char *key, uint8_t *to, int count) {
                 const size_t length = strlen(key);
@@ -417,6 +425,22 @@ RomList ParseRomList(const char *program, const char *graphics, const char *soun
                     at = *end == ',' ? end + 1 : end;
                 }
             };
+            // (the starfield's two enable bits, hex, a comma between: Board::stars)
+            if (word.rfind("stars=", 0) == 0) {
+                const char *at = word.c_str() + 6;
+                for (int n = 0; n < 2; n++) {
+                    char *end;
+                    const unsigned long value = strtoul(at, &end, 16);
+                    if (end == at) {
+                        break;
+                    }
+                    list.board.stars[n] = static_cast<uint8_t>(value);
+                    at = *end == ',' ? end + 1 : end;
+                }
+                if (*at == '@') {
+                    list.board.starsAt = static_cast<uint32_t>(strtoul(at + 1, nullptr, 16)) & ~0x7FFFu;
+                }
+            }
             offsets("mult=", list.board.multiply, 4);
             offsets("in34=", list.board.players34, 2);
         }
@@ -804,7 +828,30 @@ bool ReadRomSet(const std::string &path, const RomList &list, RomSet &set, std::
         return true;
     };
     set.graphics.assign(listOnly ? 0 : list.graphicsBase, 0);
-    for (size_t group = 0; group < graphics->size();) {
+    if (!graphics->empty() && (*graphics)[0].lane >= 0) {
+        // (each file where MAME's loads put it: RomFile::lane)
+        for (const RomFile &file : *graphics) {
+            std::vector<uint8_t> bytes;
+            if (file.lane < 0 || !file.parts.empty()) {
+                error = "game.cfg: a graphics list with one file placed (>OFFSET) has them all so";
+                return false;
+            }
+            if (!readInto(file, bytes)) {
+                return false;
+            }
+            const size_t step = file.laneWord ? 2 : 1, base = list.graphicsBase + static_cast<size_t>(file.lane);
+            const size_t end = base + (bytes.size() / step - 1) * 8 + step;
+            if (!listOnly && set.graphics.size() < end) {
+                set.graphics.resize(end, 0);
+            }
+            for (size_t i = 0; !listOnly && i + step <= bytes.size(); i += step) {
+                for (size_t b = 0; b < step; b++) {
+                    set.graphics[base + i / step * 8 + b] = bytes[i + b];
+                }
+            }
+        }
+    }
+    for (size_t group = 0; (graphics->empty() || (*graphics)[0].lane < 0) && group < graphics->size();) {
         if ((*graphics)[group].at > set.graphics.size()) {
             set.graphics.resize((*graphics)[group].at, 0); // ("@ADDRESS" in the list: the gap between two rows)
         }

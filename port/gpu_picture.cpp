@@ -4,6 +4,7 @@
 #include "gpu_picture.h"
 
 #include "../video/picture_shaders.inc"
+#include "../video/stars.h"
 
 #include <algorithm>
 #include <cstring>
@@ -17,7 +18,7 @@ using cps2recomp::native_video::Raster;
 
 namespace {
     constexpr int kWidth = Raster::kWidth, kMaxWidth = Raster::kMaxWidth, kHeight = 224;
-    constexpr uint32_t kLineWords = 32;               // (video/shaders/common.glsl, L_WORDS)
+    constexpr uint32_t kLineWords = 36;               // (video/shaders/common.glsl, L_WORDS)
     // (the lines' records, the two graphics' sizes, whether there is a graphics mapper and its table: L_GFX_ON on)
     constexpr size_t kLinesBytes = (kHeight * kLineWords + 3 + 8 * cps2recomp::GfxTable::kEntries) * 4;
     constexpr uint32_t kOverrides = 32;               // (... OVERRIDES: a line's tiles given beyond the board's columns)
@@ -91,6 +92,14 @@ namespace {
             out[22] = raster.Enable()[0] | (static_cast<uint32_t>(raster.Enable()[1]) << 8) | (static_cast<uint32_t>(raster.Enable()[2]) << 16);
             for (int n = 0; n < 4; n++) {
                 out[24 + n] = l.masks[n];
+            }
+            // (its stars: which layers are on, the frame's two blink counts, and their registers; video/stars.h)
+            if (const unsigned on = cps2recomp::stars::On(l.layerControl, raster.Stars())) {
+                const uint32_t blink = static_cast<uint32_t>(o.frame / 16);
+                out[31] = on | (blink % 16) << 8 | (blink % 15) << 12 | (raster.StarsAt() >> 15) << 16;
+                for (int n = 0; n < 4; n++) {
+                    out[32 + n] = l.stars[n];
+                }
             }
         }
         for (int n = 0; n < 3; n++) {
