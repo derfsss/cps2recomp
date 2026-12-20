@@ -85,6 +85,7 @@ for how split, merged and non-merged sets work and why files may be missing.
 | [**Mega Man: The Power Battle**](games/megaman/README.md) (1995, CPS-1) | `megaman` (CPS1, USA 951006) | One-on-one against the robot masters: two players |
 | [**Pang! 3**](games/pang3/README.md) (1995, CPS-1) | `pang3` (Europe 950601) | Puzzle shoot-'em-up by Mitchell: two players, its settings kept in the board's EEPROM |
 | [**Quiz & Dragons**](games/qad/README.md) (1992, CPS-1) | `qad` (USA 920701) | Quiz game: two players, four answer buttons |
+| [**Pnickies**](games/pnickj/README.md) (1994, CPS-1) | `pnickj` (Japan 940608) | Falling-block puzzle game: two players |
 | [**Cadillacs and Dinosaurs**](games/dino/README.md) (1993, CPS-1) | `dino` (World 930201), [`dinoj`](games/dinoj/README.md) (Japan 930201) | Beat-'em-up: three players, a stage to start at, score attack |
 | [**The Punisher**](games/punisher/README.md) (1993, CPS-1) | `punisheru` (USA 930422), [`punisherj`](games/punisherj/README.md) (Japan 930422) | Beat-'em-up: two players, a stage to start at, score attack |
 | [**Warriors of Fate**](games/wof/README.md) (1992, CPS-1) | `wof` (World 921031) | Beat-'em-up: three players (four with the port's own fourth), widescreen, a round to start at, score attack, stage viewer |
@@ -378,5 +379,5 @@ This project is not affiliated with, endorsed by, or sponsored by Capcom or Marv
 Fighter*, *Super Gem Fighter*, *Pocket Fighter*, *Vampire Savior*, *Vampire Hunter*, *Night Warriors*, *Darkstalkers*, *Mega Man*,
 *Ghouls'n Ghosts*, *Strider*, *Forgotten Worlds*, *U.N. Squadron*, *Magic Sword*, *Mercs*, *Knights of the Round*, *Three Wonders*, *Carrier Air Wing*, *Mega Twins*, *Varth*, *Dynasty Wars*, *Captain Commando*, *The King of Dragons*, *Cyberbots*, *Giga Wing*, *Mars Matrix*, *Progear*, *Dimahoo*, *1941: Counter Attack*, *19XX: The War Against Destiny* and *1944: The Loop Master* are trademarks of Capcom Co., Ltd.; *X-Men*, *Marvel Super Heroes*,
 *The Punisher* and their characters are trademarks of Marvel Characters, Inc.; *Alien vs. Predator*, *Cadillacs and Dinosaurs*,
-*Warriors of Fate*, *Willow*, *Nemo*, *Pang! 3* and *Quiz & Dragons* are trademarks of their owners; "CPS-1", "CPS-2" and "QSound" are names and trademarks of their
+*Warriors of Fate*, *Willow*, *Nemo*, *Pang! 3*, *Quiz & Dragons* and *Pnickies* are trademarks of their owners; "CPS-1", "CPS-2" and "QSound" are names and trademarks of their
 owners, used here only to say what the programs work with.

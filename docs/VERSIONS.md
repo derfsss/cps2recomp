@@ -128,6 +128,7 @@ regions: they run on the same program, and play as the board plays in that regio
 | [Mercs](../games/mercs/README.md) | `mercs` (World 900302) | – |
 | [Nemo](../games/nemo/README.md) | `nemo` (World 901130) | – |
 | [Pang! 3](../games/pang3/README.md) | `pang3` (Europe 950601) | – |
+| [Pnickies](../games/pnickj/README.md) | `pnickj` (Japan 940608) | – |
 | [Progear](../games/progear/README.md) | `progearu` (USA 010117) | `progeara` (Asia 010117), `progear` (Europe 010117) |
 | [Progear Japan](../games/progearj/README.md) | `progearj` (Japan 010117) | – |
 | [Quiz & Dragons](../games/qad/README.md) | `qad` (USA 920701) | – |
