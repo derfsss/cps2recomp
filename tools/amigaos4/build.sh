@@ -1,8 +1,11 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-only
-# A game's program for AmigaOS 4 (PowerPC, clib4), cross-compiled in the clib4-dev:os4-gcc15 image.
+# A game's program for AmigaOS 4 (PowerPC, clib4), cross-compiled in a docker image.
 #
-#   tools/amigaos4/build.sh GAME          (from the repository's top folder, on Linux with docker)
+#   OS4_IMAGE=IMAGE tools/amigaos4/build.sh GAME   (from the repository's top folder, with docker)
+#
+# IMAGE is any image with ppc-amigaos-gcc 15 on its PATH and the AmigaOS 4 SDK in /opt/ppc-amigaos/ppc-amigaos/SDK,
+# with clib4, and SDL3 and zlib built for clib4 in the SDK's local/clib4 folder (tools/amigaos4/toolchain.cmake).
 #
 # The game's code is translated first on this machine, as for any build ('make GAME=... NO_APP=1', which needs the
 # player's ROM set in rom/GAME/): its work/GAME/gen is then compiled for AmigaOS. Without it (no work/GAME/gen/native_*),
@@ -11,7 +14,7 @@
 # game's (ROMs, translated code, the program) is ever committed or shipped by this script.
 set -e
 GAME=${1:?usage: tools/amigaos4/build.sh GAME}
-IMAGE=${OS4_IMAGE:-clib4-dev:os4-gcc15}
+IMAGE=${OS4_IMAGE:?set OS4_IMAGE to the docker image with the AmigaOS 4 cross-compiler (see the top of this file)}
 [ -d "games/$GAME" ] || { echo "no games/$GAME" >&2; exit 1; }
 [ -f "work/$GAME/gen/game_info.h" ] || { echo "no work/$GAME/gen: run 'make GAME=$GAME NO_APP=1' first" >&2; exit 1; }
 # (the folder as docker names it: on Windows, from Git Bash, C:/...)

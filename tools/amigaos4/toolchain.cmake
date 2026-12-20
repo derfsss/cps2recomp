@@ -1,4 +1,4 @@
-# AmigaOS 4 (PowerPC) with clib4: the cross-compiler and SDK of the clib4-dev:os4-gcc15 image (ppc-amigaos-gcc 15,
+# AmigaOS 4 (PowerPC) with clib4: ppc-amigaos-gcc 15 and the AmigaOS 4 SDK (clib4,
 # with SDL3 and zlib in the SDK's local/clib4 folder). Used by tools/amigaos4/build.sh.
 set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_SYSTEM_PROCESSOR powerpc)
