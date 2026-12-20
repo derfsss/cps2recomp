@@ -299,6 +299,12 @@ struct TouchScroll {
 
 }  // namespace
 
+#ifdef __amigaos4__
+// The stack AmigaOS starts the program with when it is run from a shell or an icon (the default is far too small: it
+// overflowed at start); the launcher starts the games with the same
+extern "C" const char __attribute__((used)) kStackCookie[] = "$STACK:4194304";
+#endif
+
 int main(int argc, char** argv) {
     // (AmigaOS 4: the release and mesa.library it needs, or a requester saying what is missing: amiga_system.h)
     if (!amiga_system_ok(LAUNCHER_GAME_NAME)) {
