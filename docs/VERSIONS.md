@@ -130,6 +130,7 @@ regions: they run on the same program, and play as the board plays in that regio
 | [Pang! 3](../games/pang3/README.md) | `pang3` (Europe 950601) | – |
 | [Progear](../games/progear/README.md) | `progearu` (USA 010117) | `progeara` (Asia 010117), `progear` (Europe 010117) |
 | [Progear Japan](../games/progearj/README.md) | `progearj` (Japan 010117) | – |
+| [Quiz & Dragons](../games/qad/README.md) | `qad` (USA 920701) | – |
 | [Strider](../games/strider/README.md) | `strider` (USA, B-Board 89624B-2) | – |
 | [Super Gem Fighter Mini Mix](../games/pocket_fighter/README.md) | `sgemf` (USA 970904) | `pfghtj` (Japan 970904), `sgemfa` (Asia 970904), `sgemfh` (Hispanic 970904) |
 | [Super Puzzle Fighter II Turbo](../games/puzzle_fighter/README.md) | `spf2t` (Europe 960529) | `spf2ta` (Asia 960529) |

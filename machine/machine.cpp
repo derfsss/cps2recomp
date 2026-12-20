@@ -932,7 +932,8 @@ void Machine::DialFrame() {
 uint16_t Machine::ReadCps1(uint32_t address) {
     const uint16_t p1 = players[0], p2 = players[1];
     // (with dials, buttons 2 and 3 turn them and are not buttons to the game: Board::dial)
-    const uint16_t buttons = m_roms.board.dial ? 0x1F : 0x7F;
+    // (and a fourth button where the board has one: Board::button4)
+    const uint16_t buttons = m_roms.board.dial ? 0x1F : m_roms.board.button4 ? 0xFF : 0x7F;
     auto stick = [buttons](uint16_t p) { return static_cast<uint16_t>(p & buttons); };
     if (m_roms.board.dial && address >= 0x800050 && address < 0x800060) {
         // The uPD4701's counters, a byte each in the low byte: 800052 player 1's low eight bits, 800054 its high four

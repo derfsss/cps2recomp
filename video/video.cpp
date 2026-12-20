@@ -206,7 +206,8 @@ void Video::DrawScroll(int which, int rasterLine, uint16_t *pens, uint8_t *prior
                 priority[x] |= mark;
                 if (high) {
                     // (a CPS-1's: the tile's group picks a priority mask, whose pens are in front of the objects)
-                    high[x] = (m_src.cpsB[m_src.board.priority[(attr >> 7) & 3] / 2] >> pen) & 1;
+                    const uint8_t at = m_src.board.priority[(attr >> 7) & 3]; // (FF: none, Board::priority)
+                    high[x] = at == 0xFF ? 0 : (m_src.cpsB[at / 2] >> pen) & 1;
                 }
             }
         }

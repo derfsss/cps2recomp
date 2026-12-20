@@ -414,6 +414,9 @@ RomList ParseRomList(const char *program, const char *graphics, const char *soun
             if (word == "mach215") {
                 list.board.mach215 = true;
             }
+            if (word == "button4") {
+                list.board.button4 = true;
+            }
             // (hex register offsets, commas between: Board::multiply and players34)
             auto offsets = [&word](const char *key, uint8_t *to, int count) {
                 const size_t length = strlen(key);

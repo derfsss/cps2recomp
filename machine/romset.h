@@ -45,7 +45,7 @@ struct Board {
     bool plus = false; // (CPS+)
     bool qsound = true; // (false: classic CPS-1's YM2151/OKI sound)
     uint8_t layerControl = 0x26;
-    uint8_t priority[4] = {0x28, 0x2A, 0x2C, 0x2E};
+    uint8_t priority[4] = {0x28, 0x2A, 0x2C, 0x2E}; // (FF: the chip has none, read as 0, as MAME's qad has it)
     uint8_t paletteControl = 0x30;
     uint8_t enable[3] = {0x02, 0x04, 0x08};
     // (a CPS-1 with a starfield, Strider's and Forgotten Worlds': the layer control's bits that switch its two layers of
@@ -62,6 +62,9 @@ struct Board {
     // puts a 93C46 EEPROM of 64 words, the game's settings, at 80017A: data out read at bit 0, written select at bit 7,
     // clock at bit 6 and data in at bit 0, as MAME's init_pang3 has it: `board = cps1-classic mach215`)
     bool mach215 = false;
+    // (a CPS-1 with a fourth button on each player's controls, read at bit 7 of the player's byte at 800000, as MAME's
+    // cps1_quiz has it: Quiz & Dragons: `board = cps1-classic button4`)
+    bool button4 = false;
     // Pairs of files the program list starts with, each the even bytes then the odd ones of the same words (MAME's
     // ROM_LOAD16_BYTE: game.cfg's `board = cps1 pairs=N`); the rest of the list whole words as usual
     int programPairs = 0;

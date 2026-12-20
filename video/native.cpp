@@ -103,7 +103,7 @@ namespace native_video {
         layers.xOffset = objectRegs[4];
         layers.yOffset = objectRegs[5];
         for (int n = 0; masks && n < 4; n++) {
-            layers.masks[n] = cpsB[masks[n] / 2];
+            layers.masks[n] = masks[n] == 0xFF ? 0 : cpsB[masks[n] / 2]; // (FF: the chip has none, Board::priority)
         }
         for (int n = 0; stars && n < 4; n++) {
             layers.stars[n] = cpsA[0x0C + n];
