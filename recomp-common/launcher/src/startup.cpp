@@ -133,7 +133,8 @@ std::string read_all(const std::filesystem::path& path) {
 }  // namespace
 
 bool can_start_with_computer() {
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__amigaos4__)
+    // (AmigaOS: no autostart file the system reads; WBStartup could be, later)
     return false;
 #else
     return true;

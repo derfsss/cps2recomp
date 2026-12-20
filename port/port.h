@@ -710,6 +710,9 @@ void UseLanguage();
 std::string MenuTextList();
 // The launcher's own folder (launcher.ini's), the collection's or the game's; empty if there is none
 std::filesystem::path LauncherFolder();
+// The folder the launcher program is in, with its separator at the end: the game's own, or on AmigaOS 4 the one
+// above it, the collection's games being in games/ there; "" if SDL can't say
+std::string LauncherBase();
 #ifdef __ANDROID__
 // Android (port/android.cpp): the game's folder and log, which its activity says, before anything else
 void StartOnAndroid();

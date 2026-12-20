@@ -24,6 +24,8 @@
 #include <system_error>
 #include <vector>
 
+#include "folders.h"
+
 namespace recomp {
 namespace scenes {
 
@@ -223,7 +225,7 @@ inline bool WritePage(const std::filesystem::path &viewer, const std::filesystem
         }
     }
     if (good) {
-        fs::rename(part, page, error);
+        recomp::ReplaceFile(part, page, error);
         if (error) {
             why = "The scene's page can't be written.";
             good = false;

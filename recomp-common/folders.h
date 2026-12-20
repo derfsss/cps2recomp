@@ -44,14 +44,48 @@ inline std::filesystem::path InstallFolder(const std::filesystem::path &program_
     return folder;
 }
 
+// Renames `from` to `to`, putting it in place of a file already called that, as POSIX's rename does (a file written
+// beside its place, then moved there whole). AmigaOS 4's Rename, and clib4's rename() without its Unix path
+// semantics, refuse a name that is taken: there the old file goes first.
+inline void ReplaceFile(const std::filesystem::path &from, const std::filesystem::path &to, std::error_code &error) {
+    std::filesystem::rename(from, to, error);
+#ifdef __amigaos4__
+    std::error_code ignored;
+    if (error && std::filesystem::is_regular_file(from, ignored) && std::filesystem::is_regular_file(to, ignored)) {
+        std::filesystem::remove(to, ignored);
+        error.clear();
+        std::filesystem::rename(from, to, error);
+    }
+#endif
+}
+
+#ifdef __amigaos4__
+// AmigaOS 4: a folder in the program's folder (user, cache, logs), joined as a string: std::filesystem there takes
+// "Ram Disk:" as a root name, as a drive letter, and its generic form leaves it out. "Work:" and "PROGDIR:" are
+// joined to the name with no '/', which there means the folder above.
+inline std::filesystem::path ProgramSubfolder(const std::filesystem::path &program_folder, const char *name) {
+    const std::string folder = program_folder.string();
+    return std::filesystem::path(folder.empty() || folder.back() == ':' || folder.back() == '/' ? folder + name
+                                                                                                 : folder + "/" + name);
+}
+#endif
+
 // The folder portable mode keeps the player's folders in (user/ beside portable.txt), or none when it is not on.
+// AmigaOS: always on, with no portable.txt (programs there keep their things beside them, not in ENVARC:, SDL's
+// folder for them).
 inline std::filesystem::path PortableFolder(const std::filesystem::path &program_folder) {
+#ifdef __amigaos4__
+    return ProgramSubfolder(program_folder, kPortableFolder);
+#else
     const std::filesystem::path install = InstallFolder(program_folder);
     std::error_code error;
     return std::filesystem::is_regular_file(install / kPortableMarker, error) ? install / kPortableFolder : std::filesystem::path();
+#endif
 }
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__amigaos4__)
+// (AmigaOS 4 too: a colon there ends a volume's name, "1944: The Loop Master" asks for the volume 1944:, and a slash
+// is between folders)
 constexpr bool kWindowsNames = true;
 #else
 constexpr bool kWindowsNames = false;

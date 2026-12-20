@@ -24,6 +24,7 @@
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include "../../amiga_rexx.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -36,11 +37,13 @@
 #include <vector>
 
 #include "app.h"
+#include "../../amiga_system.h"
 #include "proxy.h"  // (and on Windows, windows.h: AttachConsole below)
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_sdlrenderer3.h"
 #include "imgui_internal.h"
 #include "ui.h"
+#include "i18n.h"
 
 namespace {
 
@@ -297,6 +300,10 @@ struct TouchScroll {
 }  // namespace
 
 int main(int argc, char** argv) {
+    // (AmigaOS 4: the release and mesa.library it needs, or a requester saying what is missing: amiga_system.h)
+    if (!amiga_system_ok(LAUNCHER_GAME_NAME)) {
+        return 20;
+    }
 #ifdef _WIN32
     // (a windowed program has no console: started from one, its output goes there, unless it was sent elsewhere)
     if (!GetStdHandle(STD_ERROR_HANDLE) && AttachConsole(ATTACH_PARENT_PROCESS)) {
@@ -359,10 +366,22 @@ int main(int argc, char** argv) {
         SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAMDECK, "0");
     }
 #endif
+#ifdef __amigaos4__
+    // (AmigaOS 4: SDL's OpenGL renderer first; its compositing one draws the launcher white. SDL_RENDER_DRIVER set
+    // by hand still wins)
+    SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengl,opengles2,compositing,software");
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, LAUNCHER_GAME_NAME, SDL_GetError(), nullptr);
         return 1;
     }
+    // (AmigaOS 4: the ARexx port, ../../amiga_rexx.h. A collection's is the collection's own name, CPS2RECOMP: each game
+    // has its id's, FFIGHT; a port's launcher is its game's with LAUNCHER after it, FFIGHTLAUNCHER)
+#ifdef LAUNCHER_COLLECTION
+    amiga_rexx_open(LAUNCHER_GAME_EXE);
+#else
+    amiga_rexx_open(LAUNCHER_GAME_EXE "launcher");
+#endif
     float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
     if (scale <= 0.0f) {
         scale = 1.0f;
@@ -420,12 +439,14 @@ int main(int argc, char** argv) {
     // drawn while they answer: a collection's dozens of programs took half a minute on Windows, where each one's first
     // start is scanned, and the window was not there until they were done. (Pictures: nothing shown, nothing drawn.)
     bool closed_while_loading = false;
-    std::function<void()> waiting;
+    std::function<void(const std::string&)> waiting;
     if (screenshot_prefix.empty()) {
         SDL_ShowWindow(window);
         Uint64 drawn = SDL_GetTicksNS();
         bool drawn_once = false;
-        waiting = [&] {
+        std::string shown;  // (what the screen says now: each new step drawn at once, however quick)
+        SDL_SetRenderVSync(renderer, 0);  // (and not held back to the screen's refresh: put back after the start)
+        waiting = [&](const std::string& doing) {
             SDL_Event event;
             while (SDL_PollEvent(&event)) {
                 if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
@@ -437,24 +458,65 @@ int main(int argc, char** argv) {
                 SDL_Delay(50);  // (nothing to draw; VSync would not wait)
                 return;
             }
-            // (about 30 a second, whatever the refresh: each picture waits for VSync, and the start's work between
-            // two calls is a few milliseconds a game)
+            // (a new step drawn at once; the same one again about 30 times a second, for the spinner)
             const Uint64 now = SDL_GetTicksNS();
-            if (now - drawn < 33000000 && drawn_once) {
+            if (now - drawn < 33000000 && drawn_once && doing == shown) {
                 return;
             }
             drawn_once = true;
+            shown = doing;
             ui::begin_frame(static_cast<float>(now - drawn) / 1e9f);
             drawn = now;
             ImGui_ImplSDLRenderer3_NewFrame();
             ImGui_ImplSDL3_NewFrame();
             ImGui::NewFrame();
-            draw_loading_screen();
+            draw_loading_screen(doing);
             render(renderer);
             SDL_RenderPresent(renderer);  // (VSync: one a refresh)
         };
+        waiting(recomp::Tr("Starting"));  // (drawn at once: the window is not left black while the start reads and looks)
     }
     App app(window, waiting);
+    SDL_SetRenderVSync(renderer, 1);
+#ifdef __amigaos4__
+    // AmigaOS 4: the ARexx port's commands (../../amiga_rexx.h)
+    std::string rexx_result;
+    std::function<const char*(const std::string&, const std::string&, int&)> rexx_command =
+        [&](const std::string& command, const std::string& argument, int& rc) -> const char* {
+        rc = 0;
+        if (command == "QUIT" || command == "CLOSE") {
+            SDL_Event quit{};
+            quit.type = SDL_EVENT_QUIT;  // (as the window's close gadget)
+            SDL_PushEvent(&quit);
+        } else if (command == "SHOW") {
+            SDL_RestoreWindow(window);
+            SDL_RaiseWindow(window);
+        } else if (command == "PLAY") {
+            std::string why;
+            if (!app.rexx_play(argument, why)) {
+                fprintf(stderr, "ARexx PLAY: %s\n", why.c_str());
+                rc = 10;
+            }
+        } else if (command == "GAMES") {
+            rexx_result = app.rexx_games();
+            return rexx_result.c_str();
+        } else if (command == "STATUS") {
+            return app.any_running() ? "playing" : "idle";
+        } else if (command == "VERSION") {
+#ifdef GAMES_VERSION
+            rexx_result = LAUNCHER_GAME_NAME " launcher " GAMES_VERSION;
+#else
+            rexx_result = LAUNCHER_GAME_NAME " launcher";
+#endif
+            return rexx_result.c_str();
+        } else if (command == "HELP") {
+            return "QUIT CLOSE SHOW PLAY GAMES STATUS VERSION HELP";
+        } else {
+            rc = 10;
+        }
+        return nullptr;
+    };
+#endif
     if (!page_id.empty()) {
         app.set_page(page_id);
     }
@@ -491,6 +553,13 @@ int main(int argc, char** argv) {
 #endif
         bool idle = screenshot_prefix.empty() && !in_front && !ui::animating() && !app.busy();
         SDL_Event event;
+#ifdef __amigaos4__
+        amiga_rexx_poll(
+            [](void* user, const char* command, const char* argument, int* rc) -> const char* {
+                return (*static_cast<decltype(rexx_command)*>(user))(command, argument, *rc);
+            },
+            &rexx_command);
+#endif
         if (idle && SDL_WaitEventTimeout(&event, 250)) {
             back_is_escape(event);
             if (!touch.consume(event) && !app.consume(event)) {

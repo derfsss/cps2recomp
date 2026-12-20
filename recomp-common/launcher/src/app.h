@@ -70,17 +70,18 @@ bool prepare_folders(bool ask);
 
 // The launcher's start, while its games' programs are asked for their features (App::App): the window's whole page a
 // "Loading games…" line, so the window shows at once (on Windows each program's first start is scanned, and a
-// collection's dozens took half a minute, with no window until they were done)
-void draw_loading_screen();
+// collection's dozens took half a minute, with no window until they were done), and under it what is being done
+// (`doing`: "" for nothing)
+void draw_loading_screen(const std::string& doing = std::string());
 
 // A title picture's pixel's width over its height (the folder's side-art.txt; 1 when it does not say)
 double title_aspect(const std::filesystem::path& picture);
 
 class App {
 public:
-    // waiting: called again and again while the games' programs are asked for their features, on the main thread
-    // (the window drawn meanwhile: draw_loading_screen); none, for pictures, which wait without drawing
-    explicit App(SDL_Window* window, const std::function<void()>& waiting = {});
+    // waiting: called again and again as the launcher starts, on the main thread, with what it is doing (the window
+    // drawn meanwhile: draw_loading_screen); none, for pictures, which wait without drawing
+    explicit App(SDL_Window* window, const std::function<void(const std::string&)>& waiting = {});
     ~App();
     // Window events the launcher handles itself (dropped files, a key or button being chosen); false: pass to ImGui.
     bool consume(const SDL_Event& event);
@@ -92,6 +93,10 @@ public:
     void set_page(const std::string& id);
     bool busy() const;
     bool any_running() const;
+    // ARexx (AmigaOS 4, ../../amiga_rexx.h): PLAY starts a game, as its Play button (a collection's by its id; a
+    // port's has one), false with why when it cannot; GAMES: the games whose files are found, by id (a port's: its program)
+    bool rexx_play(const std::string& id, std::string& error);
+    std::string rexx_games();
     // Called in place of a frame while the window is minimized: a player in the waiting room stays in it
     void minimized();
     // --press: the next key may be pressed (a port's launcher: nothing is busy; a collection's: nothing but its
@@ -246,6 +251,14 @@ private:
     // A game's feature on the pages: the port's feature_shown, given the game's file if it was found good
     // The Tabs layout (Description::layout): the pages as tabs along the top, a collection's games as a grid
     bool tabbed() const { return about_.layout == launcher::Description::Layout::Tabs; }
+    // The Tools tab, the Tabs layout's last (not on AmigaOS 4 yet: its tools open the browser or make videos)
+    bool tools_tab() const {
+#ifdef __amigaos4__
+        return false;
+#else
+        return tabbed();
+#endif
+    }
     void top_bar(float width);
     void find_card(float width);
     int tab_count() const;
@@ -706,6 +719,7 @@ private:
         Uint64 looked = 0;
     };
     std::map<std::string, Picture> pictures_;
+    bool title_pictures_offered() const;
     std::string pictures_choice() const;  // ([games] pictures, else the collection's default_pictures)
     bool title_pictures() const;
     bool cover_pictures() const;  // (Filter & Sort > Pictures > Cover: tall tiles, covers.h)

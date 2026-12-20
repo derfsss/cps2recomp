@@ -629,6 +629,9 @@ void RefreshClock::Stop() {
 
 namespace {
     std::string CrtIniPath() {
+#ifdef __amigaos4__
+        return std::string(); // (AmigaOS: no arcade monitor's settings, nor a folder in ENVARC: made for them)
+#endif
         char *folder = SDL_GetPrefPath("recomp", "CRT");
         std::string path = folder ? std::string(folder) + "crt.ini" : std::string();
         SDL_free(folder);

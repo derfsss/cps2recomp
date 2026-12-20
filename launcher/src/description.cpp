@@ -586,7 +586,8 @@ launcher::Description describe_game(const GameInfo& game) {
                   "plays as a playlist, or files named as the songs.txt the game writes there replace those songs. None chosen: the "
                   "soundtrack folder in the game's own folder.",
                   "--soundtrack"}};
-    // (online play: port/netplay.h)
+    // (online play: port/netplay.h; not on AmigaOS 4 yet)
+#ifndef __amigaos4__
     d.online = {"--host", "--join", 7845, true,
                 "Two players, each on their own machine with the game, anywhere: one hosts and gives the other the code their game "
                 "shows; the other joins with it. Each presses Start to come in. The match has the host's board settings and the "
@@ -606,6 +607,7 @@ launcher::Description describe_game(const GameInfo& game) {
     d.online.delay_argument = "--launcher-net-delay"; // global fallback; an explicit --net-delay still wins
     d.online.delay_own = true; // (each machine its own: Host and Join both pass it, port/netplay.cpp)
     d.online.delay_default = port::Netplay::kDefaultDelay;
+#endif
     // (every one is global in the collection: one setting on the Games page for every game, and a game that has no
     // Widescreen ignores it; recomp-common's Toggle::global)
     d.display = {{"fullscreen", "Full screen", "F11 switches while playing.", false, nullptr, true}};  // (a window unless asked)
@@ -895,6 +897,18 @@ const launcher::Collection& launcher::describe_collection() {
         if (!endless.games.empty()) {
             c.multi.push_back(endless);
         }
+#ifdef __amigaos4__
+        // AmigaOS 4, for now: what it does not do yet left out. No online play (the lobby, the waiting room and the
+        // codes need the online service's requests), no Multi game, no Tools (the browser, videos), and no links (no
+        // browser opened). The covers are downloaded, with libcurl (recomp-common/launcher/src/amiga_curl.cpp)
+        c.lobby = nullptr;
+        c.code_lookup = nullptr;
+        c.room = nullptr;
+        c.multi.clear();
+        c.tools.clear();
+        c.community_url = nullptr;
+        c.repo_url = nullptr;
+#endif
         return c;
     }();
     return about;

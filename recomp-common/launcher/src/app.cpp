@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Tommy McLeroy. Part of recomp-common: https://github.com/tmcleroy/recomp-common
+#ifdef __amigaos4__
+#include "amiga_process.h"
+#endif
 #include "app.h"
 
 #include <algorithm>
@@ -94,6 +97,14 @@ std::filesystem::path base_path() {
         return std::filesystem::path(info.dli_fname).parent_path();
     }
 #endif
+#ifdef __amigaos4__
+    // (not SDL's PROGDIR:, which a program the launcher starts reads as its own folder, and which a path joined to it
+    // makes PROGDIR:/name, the folder above in AmigaDOS: the folder's full name)
+    char folder[1024];
+    if (amiga_program_folder(folder, sizeof folder)) {
+        return folder;
+    }
+#endif
     // (SDL's paths are UTF-8: by their wide name on Windows, where a folder with an accent is not in the system's code page)
     const char* base = SDL_GetBasePath();
     return base ? std::filesystem::u8path(base) : std::filesystem::current_path();
@@ -113,6 +124,10 @@ std::filesystem::path program_path(const std::string& exe) {
     std::filesystem::path base = base_path();
 #ifdef __ANDROID__
     return base / ("lib" + exe + ".so");
+#endif
+#if defined(__amigaos4__) && defined(LAUNCHER_COLLECTION)
+    // (AmigaOS 4: the collection's games in games/ beside the launcher, so its drawer holds the launcher and folders)
+    return recomp::ProgramSubfolder(base, "games") / exe;
 #endif
     std::error_code error;
     if (std::filesystem::exists(base / (exe + "_app"), error)) {
@@ -166,6 +181,14 @@ std::string read_file(const std::string& kept) {
     if (kept.empty() || kept.find("://") != std::string::npos) {
         return kept;
     }
+#ifdef __amigaos4__
+    // (AmigaOS 4: PROGDIR:<path>, kept_file's, as the launcher's own folder where it is now. The game is not given
+    // PROGDIR: itself: it runs from games/, which PROGDIR: would be for it.)
+    if (kept.compare(0, 8, "PROGDIR:") == 0) {
+        const std::string inside = kept.substr(8);
+        return inside.empty() ? base_path().u8string() : recomp::ProgramSubfolder(base_path(), inside.c_str()).u8string();
+    }
+#endif
     const std::filesystem::path path = std::filesystem::u8path(kept);
     if (!path.is_relative()) {
         return kept;
@@ -178,6 +201,17 @@ std::string read_file(const std::string& kept) {
 // (another drive letter) and the games still find their files; any other file, and any file when portable mode is
 // off, as it is, as it always was.
 std::string kept_file(const std::string& path) {
+#ifdef __amigaos4__
+    // (AmigaOS 4: a file in the launcher's folder kept as PROGDIR:<path>, which the launcher and the game beside it
+    // both read as their own folder: right wherever the folder is moved to)
+    if (!path.empty()) {
+        const std::filesystem::path inside = std::filesystem::u8path(path).lexically_normal().lexically_relative(base_path().lexically_normal());
+        if (!inside.empty() && !inside.is_absolute() && *inside.begin() != "..") {
+            return "PROGDIR:" + (inside == "." ? std::string() : inside.generic_u8string());
+        }
+    }
+    return path;
+#endif
     if (path.empty() || recomp::PortableFolder(base_path()).empty()) {
         return path;
     }
@@ -200,7 +234,7 @@ std::filesystem::path roms_beside() {
 }
 
 // A folder as a file:// URL, for the system to open
-std::string file_url(const std::filesystem::path& folder) {
+[[maybe_unused]] std::string file_url(const std::filesystem::path& folder) {
     std::string url = "file://";
     std::string path = folder.generic_u8string();
     if (path.empty() || path[0] != '/') {
@@ -216,6 +250,28 @@ std::string file_url(const std::filesystem::path& folder) {
         }
     }
     return url;
+}
+
+// The Start up card's Restart and shut down (power_menu) and Open in Big Picture (big_picture): launcher.ini's, but
+// never on AmigaOS, which has neither yet (whatever an older launcher.ini says)
+bool launcher_option(const recomp::Ini& prefs, const char* key) {
+#ifdef __amigaos4__
+    (void)prefs;
+    (void)key;
+    return false;
+#else
+    return prefs.get("launcher", key) == "1";
+#endif
+}
+
+// A folder or a file shown, as the system does: on AmigaOS a Workbench drawer (a file: opened with its default tool), which
+// a file:// URL would show in a web browser; elsewhere its file:// URL
+bool open_place(const std::filesystem::path& place) {
+#ifdef __amigaos4__
+    return amiga_show(place.u8string().c_str()) != 0;
+#else
+    return SDL_OpenURL(file_url(place).c_str());
+#endif
 }
 
 // A port's launcher's description, or a collection's (its first game's: what the games share, the controls)
@@ -368,7 +424,7 @@ std::vector<std::string> arguments_for(const recomp::Ini& prefs, const Target& t
     set_variable("RECOMP_LAUNCHER_GLOBAL", global);
     // (the games' menu offers Restart and Shut down the computer, writing the request here: the Start up card's)
     set_variable("RECOMP_POWER_FILE",
-                 prefs.get("launcher", "power_menu") == "1" ? launcher::power_request_file(prefs.path().parent_path()).u8string() : std::string());
+                 launcher_option(prefs, "power_menu") ? launcher::power_request_file(prefs.path().parent_path()).u8string() : std::string());
     // (its covers, for a game that shows them beside its picture: its own, else its game's, as its tile's)
     std::vector<std::filesystem::path> covers;
     if (the_collection()) {
@@ -432,6 +488,12 @@ bool prepare_folders(bool ask) {
     bool writable = !error && std::ofstream(probe).good();
     std::filesystem::remove(probe, error);
     if (!writable) {
+#ifdef __amigaos4__
+        say(SDL_MESSAGEBOX_ERROR, LAUNCHER_GAME_NAME,
+            "Your settings and saves go in " + portable.u8string() + ", beside the launcher, but that folder cannot be "
+                "written to.\n\nMove the launcher's folder to a drive you can write to.");
+        return false;
+#endif
         say(SDL_MESSAGEBOX_ERROR, LAUNCHER_GAME_NAME,
             "portable.txt is beside the launcher, so your settings and saves go in " + portable.u8string() +
                 ", but that folder cannot be written to.\n\nMove the launcher's folder somewhere you can write to (not a "
@@ -441,6 +503,9 @@ bool prepare_folders(bool ask) {
     if (!first || !ask) {
         return true;
     }
+#ifdef __amigaos4__
+    return true;  // (AmigaOS: always kept here, so there is nothing in another folder to copy)
+#endif
     // The first time: what the system's folders have may be copied here (never moved, never written over)
     std::vector<std::pair<std::filesystem::path, std::filesystem::path>> copies;
     auto consider = [&](const char* name) {
@@ -502,7 +567,7 @@ static const char* const kGpuDriverReason = "gpu:no-driver";
 StoppedLog keep_stopped_log(const std::filesystem::path& folder) {
     namespace fs = std::filesystem;
     StoppedLog kept;
-    const fs::path logs = folder / "logs";
+    const fs::path logs = launcher::logs_of(folder);
     std::error_code error;
     if (!fs::exists(logs / "game.log", error)) {
         return kept;
@@ -783,12 +848,12 @@ int play_directly(const std::string& id, const std::vector<std::string>& extra) 
     if (about.saves_folder) {
         std::filesystem::create_directories(target->folder / "saves", error);
     }
-    std::filesystem::create_directories(target->folder / "logs", error);
-    launcher::rotate_logs(target->folder / "logs");  // (the runs before kept: report.h)
+    std::filesystem::create_directories(launcher::logs_of(target->folder), error);
+    launcher::rotate_logs(launcher::logs_of(target->folder));  // (the runs before kept: report.h)
     std::vector<std::string> arguments = arguments_for(prefs, *target);
     arguments.insert(arguments.end(), extra.begin(), extra.end());
     launcher::take_power_request(prefs.path().parent_path());  // (one left from before: not this game's)
-    if (!game.start(program_path(target->exe), arguments, target->folder, message, target->folder / "logs" / "game.log")) {
+    if (!game.start(program_path(target->exe), arguments, target->folder, message, launcher::logs_of(target->folder) / "game.log")) {
         say(SDL_MESSAGEBOX_ERROR, target->name, message);
         return 1;
     }
@@ -847,11 +912,25 @@ int play_directly(const std::string& id, const std::vector<std::string>& extra) 
             }
 #endif
             if (chosen == 2) {
-                SDL_OpenURL(file_url(kept.path.parent_path()).c_str());
+                open_place(kept.path.parent_path());
             }
         }
     }
     return code;
+}
+
+// The folder of the start-up caches (features-cache.txt, rom-cache.txt): the launcher's own folder; AmigaOS 4:
+// cache/ beside the program, made when it is first needed
+static std::filesystem::path cache_folder(const std::filesystem::path& folder) {
+#ifdef __amigaos4__
+    (void)folder;
+    const std::filesystem::path cache = recomp::ProgramSubfolder(base_path(), "cache");
+    std::error_code error;
+    std::filesystem::create_directories(cache, error);
+    return cache;
+#else
+    return folder;
+#endif
 }
 
 std::filesystem::path App::Slot::program() const {
@@ -870,7 +949,7 @@ bool App::Slot::has_program() const {
     return program_here;
 }
 
-void draw_loading_screen() {
+void draw_loading_screen(const std::string& doing) {
     const ui::Palette& p = ui::palette();
     ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->Pos);
@@ -888,10 +967,18 @@ void draw_loading_screen() {
     ui::spinner(at + ImVec2(ui::px(10), size.y * 0.5f), ui::px(8), p.accent);
     ImGui::SetCursorScreenPos(at + ImVec2(spin, 0));
     ui::text(label, ui::Font::Semibold, ui::size::kBody, p.secondary);
+    if (!doing.empty()) {
+        // (what is being done, smaller, centred under it)
+        ui::push_font(ui::Font::Regular, ui::size::kSmall);
+        const ImVec2 under = ImGui::CalcTextSize(doing.c_str());
+        ui::pop_font();
+        ImGui::SetCursorScreenPos(viewport->Pos + ImVec2((viewport->Size.x - under.x) * 0.5f, at.y + size.y + ui::px(12)));
+        ui::text(doing.c_str(), ui::Font::Regular, ui::size::kSmall, p.secondary);
+    }
     ImGui::End();
 }
 
-App::App(SDL_Window* window, const std::function<void()>& waiting)
+App::App(SDL_Window* window, const std::function<void(const std::string&)>& waiting)
     : collection_(the_collection()),
       window_(window),
       folder_(player_folder(LAUNCHER_GAME_NAME, LAUNCHER_HOME_ENV)),
@@ -903,6 +990,13 @@ App::App(SDL_Window* window, const std::function<void()>& waiting)
         ui::set_menu_look(true);
         ui::apply_style(ui::scale());
     }
+    // (what the start is doing, on the loading screen: none for pictures)
+    const auto doing = [&waiting](const std::string& what) {
+        if (waiting) {
+            waiting(what);
+        }
+    };
+    doing(Tr("Reading your settings"));
     prefs_.load();
     use_language(prefs_);
     use_menu_buttons(prefs_);
@@ -915,6 +1009,7 @@ App::App(SDL_Window* window, const std::function<void()>& waiting)
     // (controllers SDL doesn't know: gamecontrollerdb.txt beside the launcher or in its folder, as the game reads it)
     recomp::AddGamepadMappings({program_folder_, folder_});
     recomp::MapUnknownJoysticks();  // (and any still unknown: an arcade stick in DirectInput mode)
+    doing(Tr("Looking for the games"));
     for (const Target& target : targets()) {
         auto slot = std::make_unique<Slot>(target.folder / "settings.ini");
         slot->about = target.about;
@@ -954,15 +1049,20 @@ App::App(SDL_Window* window, const std::function<void()>& waiting)
         }
     }
     load_order();
+#ifdef __amigaos4__
+    // (AmigaOS 4: the games' logs in logs/ beside the program, a folder for each game: report.h)
+    launcher::logs_root() = recomp::ProgramSubfolder(base_path(), "logs");
+#endif
     // Load startup caches: feature lists (keyed by binary size+mtime) and ROM check results (keyed by file/folder stamp).
-    feature_cache_.load(folder_ / "features-cache.txt");
+    doing(Tr("Reading what was found last time"));
+    feature_cache_.load(cache_folder(folder_) / "features-cache.txt");
     {
 #ifdef LAUNCHER_VERSION
         const std::string cache_version = LAUNCHER_VERSION;
 #else
         const std::string cache_version;
 #endif
-        rom_cache_.load(folder_ / "rom-cache.txt", cache_version);
+        rom_cache_.load(cache_folder(folder_) / "rom-cache.txt", cache_version);
     }
     // Each game's list of features from its program: served from features-cache.txt on warm launches; uncached
     // binaries are probed in a bounded worker pool (asynchronously after the window opens when interactive, or
@@ -1024,7 +1124,7 @@ App::App(SDL_Window* window, const std::function<void()>& waiting)
                         features_pending[which] = false;
                     }
                 }
-                feature_cache_.save(folder_ / "features-cache.txt");
+                feature_cache_.save(cache_folder(folder_) / "features-cache.txt");
             } else {
                 // Interactive: open the window right away and probe uncached binaries in the background.
                 features_loading_ = true;
@@ -1064,6 +1164,7 @@ App::App(SDL_Window* window, const std::function<void()>& waiting)
     start_checks_ = static_cast<int>(std::clamp(std::thread::hardware_concurrency(), 2u, 8u));
     for (size_t which = 0; which < slots_.size(); which++) {
         Slot& one = *slots_[which];
+        doing(TrFormat("Setting up the games ({} of {})", {std::to_string(which + 1), std::to_string(slots_.size())}));
         one.settings.load();
         // A collection's game that had a launcher of its own: where its file was and its Display switches, from
         // that launcher's launcher.ini (in the game's folder, which the collection keeps using)
@@ -1113,6 +1214,7 @@ App::App(SDL_Window* window, const std::function<void()>& waiting)
         beside_wanted_ = beside_wanted_ || (one.about->game_page && one.about->find_beside) ||
                          (one.about->game_page && one.about->candidates && std::filesystem::is_directory(roms_beside()));
     }
+    doing(Tr("Reading the controls"));
     migrate_global_display();
     find_shared();
     give_shared();
@@ -1391,7 +1493,7 @@ void App::set_favorite(size_t which, bool on) {
 }
 
 int App::fixed_pages() const {
-    return collection_ ? 3 + (collection_->multi.empty() ? 0 : 1) + (collection_->lobby ? 1 : 0) + (tabbed() ? 1 : 0) : 0;
+    return collection_ ? 3 + (collection_->multi.empty() ? 0 : 1) + (collection_->lobby ? 1 : 0) + (tools_tab() ? 1 : 0) : 0;
 }
 
 int App::page_count() const {
@@ -1457,9 +1559,9 @@ void App::open_to(size_t which) {
 
 void App::set_page(const std::string& id) {
     if (id == "multi" && !collection_->multi.empty()) {
-        page_ = fixed_pages() - (tabbed() ? 2 : 1);
+        page_ = fixed_pages() - (tools_tab() ? 2 : 1);
     }
-    if (id == "tools" && collection_ && tabbed()) {
+    if (id == "tools" && collection_ && tools_tab()) {
         page_ = fixed_pages() - 1;
     }
     if (id == "online" && collection_ && collection_->lobby) {
@@ -1807,7 +1909,7 @@ Page App::own_page(int index, size_t* which) const {
                    : index < 1 + online ? Page::Online
                    : index == 1 + online ? Page::Features
                    : index == 2 + online ? Page::Controllers
-                   : tabbed() && index == fixed - 1 ? Page::Tools
+                   : tools_tab() && index == fixed - 1 ? Page::Tools
                                          : Page::Multi;
         }
         std::vector<Row> list = rows();
@@ -2365,6 +2467,52 @@ void App::look_beside() {
     });
 }
 
+bool App::rexx_play(const std::string& id, std::string& error) {
+    size_t which = slots_.size();
+    for (size_t at = 0; at < slots_.size(); at++) {
+        if (id.empty() ? slots_.size() == 1 : slots_[at]->id == id) {
+            which = at;
+            break;
+        }
+    }
+    if (which == slots_.size()) {
+        error = id.empty() ? "PLAY needs a game's id: GAMES lists them" : "no game " + id;
+        return false;
+    }
+    Slot& one = *slots_[which];
+    bool usable;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        usable = !one.file_path.empty() && one.file.usable();
+    }
+    if (!usable) {
+        error = "its files are not found";
+        return false;
+    }
+    if (one.game.running()) {
+        error = "it is already running";
+        return false;
+    }
+    play(which);
+    error = one.play_error;
+    return error.empty();
+}
+
+std::string App::rexx_games() {
+    std::string games;
+    for (const auto& slot : slots_) {
+        bool usable;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            usable = !slot->file_path.empty() && slot->file.usable();
+        }
+        if (usable) {
+            games += (games.empty() ? "" : " ") + (slot->id.empty() ? slot->exe : slot->id);
+        }
+    }
+    return games;
+}
+
 void App::play(size_t which, const std::vector<std::string>& extra, bool full_screen) {
     Slot& one = *slots_[which];
     if (one.game.running()) {
@@ -2393,8 +2541,8 @@ void App::play(size_t which, const std::vector<std::string>& extra, bool full_sc
     if (one.about->saves_folder) {
         std::filesystem::create_directories(one.folder / "saves", error);
     }
-    std::filesystem::create_directories(one.folder / "logs", error);
-    launcher::rotate_logs(one.folder / "logs");
+    std::filesystem::create_directories(launcher::logs_of(one.folder), error);
+    launcher::rotate_logs(launcher::logs_of(one.folder));
     one.settings.save();
     one.values_before = recomp::FeatureValues(one.settings, one.features);
     one.own_shader_before = recomp::shaders::Chosen(one.settings);
@@ -2412,7 +2560,7 @@ void App::play(size_t which, const std::vector<std::string>& extra, bool full_sc
     one.stopped_log.clear();
     one.stopped_reason.clear();
     // (seen as running from here: a game that stops before the next frame still has its end noticed, and its log kept)
-    one.was_running = one.game.start(one.program(), arguments, one.folder, one.play_error, one.folder / "logs" / "game.log");
+    one.was_running = one.game.start(one.program(), arguments, one.folder, one.play_error, launcher::logs_of(one.folder) / "game.log");
     one.online_run = hosting ? Slot::Online::Hosting : joining ? Slot::Online::Joined : Slot::Online::None;
 }
 
@@ -2476,6 +2624,13 @@ void App::set_toggle(Slot& one, const launcher::Toggle& toggle, bool on) {
 // Whether the launcher shows a feature at all: with Description::launcher_features_only, only those set before a game
 // starts (kFeatureLauncher)
 bool App::in_launcher(const recomp::FeatureInfo& info) const {
+#ifdef __amigaos4__
+    // (AmigaOS: no online play yet, no SDL GPU device for the GPU's picture (it falls back to the CPU's), and no
+    // 15 kHz modes for an arcade monitor)
+    if (info.category == "Online" || info.category == "Arcade monitor" || info.name == "display_drawn") {
+        return false;
+    }
+#endif
     return !about_.launcher_features_only || (info.flags & recomp::kFeatureLauncher) != 0;
 }
 
@@ -2536,7 +2691,7 @@ void App::rom_cache_step(bool force) {
     }
     const bool any_checking = !force && std::any_of(slots_.begin(), slots_.end(), [](const auto& one) { return one->checking.load(); });
     if (force || (!any_checking && SDL_GetTicks() - rom_cache_save_at_ >= 500)) {
-        rom_cache_.save(folder_ / "rom-cache.txt");
+        rom_cache_.save(cache_folder(folder_) / "rom-cache.txt");
         rom_cache_dirty_ = false;
     }
 }
@@ -2558,7 +2713,7 @@ void App::features_step() {
     }
     if (features_save_pending_ && !features_loading_) {
         features_save_pending_ = false;
-        feature_cache_.save(folder_ / "features-cache.txt");
+        feature_cache_.save(cache_folder(folder_) / "features-cache.txt");
         give_shared();
     }
 }
@@ -2937,8 +3092,9 @@ void App::frame() {
     // for once, when no check is going on, so that the answer is about the file the game will have.
     for (size_t which = 0; which < slots_.size(); which++) {
         Slot& one = *slots_[which];
-        if (!one.about->game_page || !one.about->find_nearby || one.nearby_tried || one.checking) {
-            continue;
+        if (!one.about->game_page || !one.about->find_nearby || one.nearby_tried || one.checking || !one.has_program()) {
+            continue;  // (a game whose program is not here: nothing to look for it, and a collection has dozens; each
+                       // look reads the sets it finds, on this thread)
         }
         bool usable = false;
         {
@@ -3058,7 +3214,7 @@ void App::set_interactive() {
     if (prefs_.get("launcher", "fullscreen") == "1") {
         SDL_SetWindowFullscreen(window_, true);
     }
-    if (prefs_.get("launcher", "big_picture") == "1") {
+    if (launcher_option(prefs_, "big_picture")) {
         open_big_picture();  // (the Start up card's Open in Big Picture)
     }
     launcher::refresh_starts_with_computer();
@@ -3919,7 +4075,7 @@ void App::migrate_global_display() {
                     continue;
                 }
                 std::error_code error;
-                const auto played = std::filesystem::last_write_time(slot->folder / "logs" / "game.log", error);
+                const auto played = std::filesystem::last_write_time(launcher::logs_of(slot->folder) / "game.log", error);
                 const auto when = error ? std::filesystem::file_time_type::min() : played;
                 if (!found || when > latest) {
                     found = true;
@@ -4021,7 +4177,7 @@ void App::stopped_note(Slot& one, float width) {
 #ifndef __ANDROID__
     ui::gap(8);
     if (ui::button("Show the log", Kind::Secondary, 150.0f) && interactive_) {
-        SDL_OpenURL(file_url(one.stopped_log.parent_path()).c_str());
+        open_place(one.stopped_log.parent_path());
     }
     row = true;
 #endif
@@ -5743,7 +5899,11 @@ void App::startup_card(float width) {
             }
         });
     }
+#ifdef __amigaos4__
+    if (false) {  // (AmigaOS: no Big Picture yet)
+#else
     if (collection_) {
+#endif
         inset_separator(width);
         bool on = prefs_.get("launcher", "big_picture") == "1";
         row(width, "Open in Big Picture", "Opens on the games alone, full screen, for a TV or a cabinet: a stick and buttons are all it needs. Esc goes to these pages.", 42.0f, 24.0f, [&] {
@@ -5787,8 +5947,15 @@ void App::startup_card(float width) {
                 }
             });
     }
-    inset_separator(width);
+#ifdef __amigaos4__
+    // (AmigaOS: no restart or shut down to ask the system for (launcher::power))
+    const bool power_menu = false;
+    if (false) {
+#else
     const bool power_menu = prefs_.get("launcher", "power_menu") == "1";
+    {
+#endif
+    inset_separator(width);
     row(width, "Restart and shut down", "Restart and Shut down the computer in the game's menu (its System tab) and here, each asking for a second press.",
         42.0f, 24.0f, [&] {
             if (ui::toggle("##startup_power", power_menu)) {
@@ -5797,6 +5964,7 @@ void App::startup_card(float width) {
                 power_armed_ = 0;
             }
         });
+    }
     if (power_menu) {
         inset_separator(width);
         row(width, "The computer", power_armed_ ? "Press again to go on, or anything else to stay." : "Quits the launcher too.", 352.0f, 36.0f,
@@ -6211,12 +6379,12 @@ void App::tool_step() {
         if (one.about->saves_folder) {
             std::filesystem::create_directories(one.folder / "saves", error);
         }
-        std::filesystem::create_directories(one.folder / "logs", error);
+        std::filesystem::create_directories(launcher::logs_of(one.folder), error);
         std::vector<std::string> arguments = arguments_for(prefs_, target);
         arguments.insert(arguments.end(), run.tool->each_game.begin(), run.tool->each_game.end());
         auto game = std::make_unique<GameProcess>();
         std::string message;
-        if (game->start(one.program(), arguments, one.folder, message, one.folder / "logs" / "tool.log")) {
+        if (game->start(one.program(), arguments, one.folder, message, launcher::logs_of(one.folder) / "tool.log")) {
             run.running.emplace_back(&one, std::move(game));
         } else {
             run.failed++;
@@ -6302,7 +6470,7 @@ void App::tools_card(float width) {
         } else {
             row(width, tool->title, tool->detail, 150.0f, 36.0f, [&] {
                 if (ui::button(tool->button, Kind::Secondary, 150.0f)) {
-                    SDL_OpenURL(file_url(path).c_str());
+                    open_place(path);
                 }
             });
         }
@@ -6442,8 +6610,10 @@ void App::start_covers(bool again) {
     const std::filesystem::path covers = launcher::covers_folder(folder_);
     std::vector<std::pair<std::filesystem::path, std::string>> games;  // (where it goes, its cover's address)
     for (const auto& one : slots_) {
-        if (one->id.empty() || !one->mod_of.empty() || one->cover_name.empty() || launcher::own_cover(covers, one->id)) {
-            continue;  // (a mod or a version shows its game's; the player's own is the one shown)
+        if (one->id.empty() || !one->mod_of.empty() || one->cover_name.empty() || launcher::own_cover(covers, one->id) ||
+            !one->has_program()) {
+            continue;  // (a mod or a version shows its game's; the player's own is the one shown; a game whose program
+                       // is not here has no tile)
         }
         // (each of its covers to choose from, those not downloaded yet)
         const std::vector<std::string> names = launcher::cover_names(one->cover_name);
@@ -6541,7 +6711,7 @@ void App::covers_card(float width) {
                         list << one.id << ".png  " << one.name << "\n";
                     }
                 }
-                SDL_OpenURL(file_url(covers).c_str());
+                open_place(covers);
             }
         });
 #else
@@ -6653,7 +6823,7 @@ void App::saved_step() {
         if (opened.why.empty()) {
             if (!interactive_) {  // (pictures for a test open nothing)
                 std::fprintf(stderr, "scene viewer: %s\n", opened.page.u8string().c_str());
-            } else if (!SDL_OpenURL(file_url(opened.page).c_str())) {
+            } else if (!open_place(opened.page)) {
                 scene_error_ = SDL_GetError();
             }
         }
@@ -6864,7 +7034,7 @@ void App::export_button(const SavedReplay& one, bool running) {
             if (now - exporting_.read >= 500) {
                 // (the last "export: FRAME/FRAMES" line in the end of its log)
                 exporting_.read = now;
-                std::ifstream log(game.folder / "logs" / "game.log", std::ios::binary);
+                std::ifstream log(launcher::logs_of(game.folder) / "game.log", std::ios::binary);
                 log.seekg(0, std::ios::end);
                 const std::streamoff size = log.tellg();
                 log.seekg(std::max<std::streamoff>(0, size - 4096));
@@ -6888,7 +7058,7 @@ void App::export_button(const SavedReplay& one, bool running) {
     }
     if (made->second) {
         if (ui::button("Show video", Kind::Secondary, 110.0f)) {
-            SDL_OpenURL(file_url(video).c_str());
+            open_place(video);
         }
     } else if (ui::button("Export", Kind::Secondary, 110.0f, !running && exporting_.slot == std::string::npos)) {
         replay_slot_ = one.slot;
@@ -6985,11 +7155,16 @@ void App::folder_card(const char* title, const std::filesystem::path& where, boo
              Font::Regular, ui::size::kDetail, p.secondary, width);
 #else
     std::string shown = ui::fit_start(where.u8string(), Font::Regular, ui::size::kDetail, width - px(18 * 2 + 110 + 24));
-    row(width, portable ? "Kept with the launcher (portable)" : "Kept in your user folder", shown.c_str(), 110.0f, 36.0f, [&] {
+#ifdef __amigaos4__
+    row(width, "Kept with the launcher",
+#else
+    row(width, portable ? "Kept with the launcher (portable)" : "Kept in your user folder",
+#endif
+        shown.c_str(), 110.0f, 36.0f, [&] {
         if (ui::button("Show", Kind::Secondary, 110.0f) && interactive_) {  // (pictures for a test open nothing)
             std::error_code error;
             std::filesystem::create_directories(where, error);  // (a game not played yet has none)
-            SDL_OpenURL(file_url(where).c_str());
+            open_place(where);
         }
     });
     card.end();
@@ -6998,6 +7173,10 @@ void App::folder_card(const char* title, const std::filesystem::path& where, boo
     if (game) {
         about = Tr("This game's settings, saves, save states and logs. Copy the folder to keep them, or send it with a report.");
     } else {
+#ifdef __amigaos4__
+        (void)portable;
+        about = Tr("Settings, saves, save states and the logs, in the user folder beside the launcher. Copy it to keep them.");
+#else
 #ifdef __APPLE__
         const char* beside = "beside the app (in the folder it is in)";
 #else
@@ -7009,6 +7188,7 @@ void App::folder_card(const char* title, const std::filesystem::path& where, boo
                          : TrFormat("Settings, saves, save states and the logs. To keep them with the launcher instead, "
                                     "on a drive you carry, put a file named portable.txt {}.",
                                     {Tr(beside)});
+#endif
     }
     ui::text(about.c_str(), Font::Regular, ui::size::kDetail, p.secondary, width);
 #endif
@@ -7080,7 +7260,13 @@ void App::log_card(const Slot& one, float width) {
 #ifndef __ANDROID__
     // (Android: no folder of downloads the launcher can write to; Copy instead)
     inset_separator(width);
-    row(width, "Save the log as a file", "All of it, in your Downloads folder, to attach to a message.", 110.0f, 36.0f, [&] {
+    row(width, "Save the log as a file",
+#ifdef __amigaos4__
+        "All of it, in this game's logs folder, to attach to a message.",
+#else
+        "All of it, in your Downloads folder, to attach to a message.",
+#endif
+        110.0f, 36.0f, [&] {
         if (ui::button("Save", Kind::Secondary, 110.0f) && interactive_) {
             namespace fs = std::filesystem;
             fs::path where;
@@ -7092,7 +7278,9 @@ void App::log_card(const Slot& one, float width) {
                 }
             }
             if (where.empty()) {
-                where = one.folder / "logs";
+                where = launcher::logs_of(one.folder);
+                std::error_code made;
+                fs::create_directories(where, made);  // (not there before the game's first run)
             }
             // (its name: the game's, without what a file name can't have, and when)
             std::string name = collection_ ? one.name : std::string(LAUNCHER_GAME_NAME);
@@ -7125,7 +7313,7 @@ void App::log_card(const Slot& one, float width) {
 #elif defined(_WIN32)
                 launcher::run_program("C:\\Windows\\explorer.exe", {"/select," + file.u8string()}, nullptr);
 #else
-                SDL_OpenURL(file_url(where).c_str());
+                open_place(where);
 #endif
             }
         }
@@ -8223,6 +8411,9 @@ void App::features_page(float width) {
 #endif
         language_card(width);  // (every game's: at the top, not below the features)
         startup_card(width);
+#ifdef __amigaos4__
+        covers_card(width);  // (AmigaOS: the Tools tab, where it is, is not shown)
+#endif
         ui::gap(24);
     }
 
@@ -8513,7 +8704,7 @@ void App::own_shader_rows(float width, const FeatureRow& feature, const std::fun
         if (ui::button("Open shaders folder", Kind::Secondary, 190.0f)) {
             std::error_code error;
             std::filesystem::create_directories(own_shaders_, error);  // (taken away since the launcher started)
-            SDL_OpenURL(file_url(own_shaders_).c_str());
+            open_place(own_shaders_);
         }
     });
 #endif
@@ -9464,8 +9655,12 @@ void App::top_bar(float width) {
         }
         right = width - side + px(8);
     }
-    // (a collection's: Big Picture, at the right)
+    // (a collection's: Big Picture, at the right; not on AmigaOS 4 yet, untried there)
+#ifdef __amigaos4__
+    if (false) {
+#else
     if (collection_) {
+#endif
         const char* big = Tr("Big Picture");
         const ImVec2 big_text = ui::text_size(big, Font::Semibold, ui::size::kDetail);
         const ImVec2 big_size(big_text.x + px(28), px(36));
@@ -9498,7 +9693,7 @@ void App::top_bar(float width) {
     const ImVec2 text = ui::text_size(label, Font::Semibold, ui::size::kDetail);
     const ImVec2 size(text.x + px(48), px(36));
     const ImVec2 at = origin + ImVec2(right - px(12) - size.x, (height - size.y) / 2);
-    if (prefs_.get("launcher", "power_menu") == "1" && at.x > x + px(16)) {
+    if (launcher_option(prefs_, "power_menu") && at.x > x + px(16)) {
         ImGui::SetCursorScreenPos(at);
         const bool pressed = ImGui::InvisibleButton("##top-shutdown", size, ImGuiButtonFlags_EnableNav);
         const bool hovered = ImGui::IsItemHovered();
@@ -9570,7 +9765,17 @@ std::string App::pictures_choice() const {
 
 // Filter & Sort > Pictures (launcher.ini's [games] pictures=title): the games' titles on their tiles
 bool App::title_pictures() const {
-    return collection_ && collection_->title_picture && pictures_choice() == "title";
+    return title_pictures_offered() && pictures_choice() == "title";
+}
+
+// Whether Pictures has Title screen: where the port makes the games' titles, with the Tools tab's Make side art
+// (AmigaOS: not, as that tab is not shown)
+bool App::title_pictures_offered() const {
+#ifdef __amigaos4__
+    return false;
+#else
+    return collection_ && collection_->title_picture;
+#endif
 }
 
 // Filter & Sort > Pictures > Cover ([games] pictures=cover): tall tiles, each game's cover (covers.h)
@@ -9894,7 +10099,7 @@ void App::library_sort(std::vector<size_t>& games) {
         played_checked_ = ImGui::GetTime() + 3.0;  // (looked at again every few seconds: a game just quit moves up)
         for (const auto& one : slots_) {
             std::error_code error;
-            const auto when = std::filesystem::last_write_time(one->folder / "logs" / "game.log", error);
+            const auto when = std::filesystem::last_write_time(launcher::logs_of(one->folder) / "game.log", error);
             played_[one->id] = error ? 0 : static_cast<long long>(when.time_since_epoch().count());
         }
     }
@@ -10219,16 +10424,17 @@ void App::library_grid(float width) {
                 ImGui::PopID();
             }
             // Pictures: what a game's tile shows: its last screen, its title where the port makes the games' titles
-            // (Collection::title_picture), or its cover (covers.h), on a tall tile
+            // (Collection::title_picture), or its cover (covers.h), on a tall tile. AmigaOS: no Title screen, made by the
+            // Tools tab, which is not shown
             if (collection_) {
                 std::string pictures = pictures_choice();
-                if (pictures == "title" && !collection_->title_picture) {
+                if (pictures == "title" && !title_pictures_offered()) {
                     pictures.clear();
                 }
                 heading("PICTURES");
                 static const char* const kPictures[][2] = {{"", "Last screen"}, {"title", "Title screen"}, {"cover", "Cover"}};
                 for (const auto& one : kPictures) {
-                    if (std::string(one[0]) == "title" && !collection_->title_picture) {
+                    if (std::string(one[0]) == "title" && !title_pictures_offered()) {
                         continue;
                     }
                     ImGui::PushID(one[0]);
@@ -10410,7 +10616,13 @@ void App::library_grid(float width) {
             least = std::min(least, std::max(px(64), std::floor(two_rows / (covers ? 1.5f : 0.58f))));
         }
         const int columns = std::max(tiny ? 3 : card_size.empty() ? 2 : 1, static_cast<int>((grid - px(12) + gap) / (least + gap)));
+#ifdef __amigaos4__
+        // (AmigaOS: a tile the size chosen, not stretched to fill the row: in a window, where only one or two fit, Small and
+        // Medium were stretched to the same width)
+        const float tile_w = std::floor(std::min((grid - px(12) - gap * (columns - 1)) / columns, least));
+#else
         const float tile_w = std::floor((grid - px(12) - gap * (columns - 1)) / columns);
+#endif
         const float picture_h = std::round(tile_w * (covers ? 1.5f : 0.58f));
         // (under the picture: its name, its series, how it stands; Extra small: its name smaller, and how it stands)
         const float name_size = tiny ? 14.0f : 18.0f;

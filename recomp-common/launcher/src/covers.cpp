@@ -8,6 +8,7 @@
 #include <fstream>
 
 #include "run_program.h"
+#include "folders.h"
 
 namespace launcher {
 
@@ -142,7 +143,7 @@ Downloaded download_cover(const std::string& url, const std::filesystem::path& t
         }
         part = made;
     }
-    std::filesystem::rename(part, to, fs_error);
+    recomp::ReplaceFile(part, to, fs_error);  // (a cover downloaded again: in place of the old one)
     if (fs_error) {
         error = "it could not be kept: " + fs_error.message();
         return Downloaded::Failed;

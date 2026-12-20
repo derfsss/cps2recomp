@@ -3,6 +3,7 @@
 //
 // The window: SDL3 picture, sound and controls around Port::RunFrame().
 #include "game_info.h"
+#include "../recomp-common/amiga_rexx.h"
 
 #include "../assets/icon/icon_png.h"
 #include "../recomp-common/icon.h"
@@ -24,6 +25,7 @@
 #include "present.h"
 #include "sound_filter.h"
 #include "touch.h"
+#include "match_replay.h" // (port::BuildVersion)
 
 #include "../runtime/game.h"
 #include "../runtime/spare.h"
@@ -35,6 +37,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <filesystem>
 #include <fstream>
 
@@ -320,6 +323,7 @@ int RunWindowed(Port &port) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
     }
+    amiga_rexx_open(GAME_ID);  // (AmigaOS 4: QUIT and the rest, recomp-common/amiga_rexx.h)
     // (Show pictures folder, the model viewer's: the folder as a file:// address, its bytes outside the plain ones as %XX)
     SetFolderOpener([](const std::string &folder) {
         std::string url = "file://";
@@ -345,9 +349,9 @@ int RunWindowed(Port &port) {
     // (controllers SDL doesn't know, issue #213: gamecontrollerdb.txt beside the program, in the launcher's folder or in
     // the game's own; recomp-common/gamepads.h)
     {
-        const char *base = SDL_GetBasePath();
+        const std::string base = LauncherBase();  // (beside the launcher: on AmigaOS the game is in games/ below it)
         const std::string mine = port.PlayerFolder();
-        recomp::AddGamepadMappings({base ? std::filesystem::u8path(base) : std::filesystem::path(), LauncherFolder(),
+        recomp::AddGamepadMappings({base.empty() ? std::filesystem::path() : std::filesystem::path(base), LauncherFolder(),
                                     mine.empty() ? std::filesystem::path() : std::filesystem::u8path(mine)});
         recomp::MapUnknownJoysticks(); // (and any still unknown: an arcade stick in DirectInput mode)
     }
@@ -702,9 +706,9 @@ int RunWindowed(Port &port) {
     };
     // (one of Save state, Load state, the slot before and after, as F5, F9, F6 and F7 or the player's own keys and buttons
     // ask: kStateSave and the rest. A word of it on the screen, and of the slot changed to what it holds)
-    auto stateKey = [&](unsigned press) {
+    auto stateKey = [&](unsigned press) -> bool { // (whether the state was saved or loaded)
         if (port.net) {
-            return; // (online: no save states)
+            return false; // (online: no save states)
         }
         auto say = [&](const std::string &words) {
             port.shotSaid = words;
@@ -720,12 +724,14 @@ int RunWindowed(Port &port) {
                 fprintf(stderr, "state %d: %s\n", slot, error.c_str());
             }
             say(saved ? "STATE SAVED  SLOT " + std::to_string(slot) : "STATE NOT SAVED");
+            return saved;
         } else if (press & recomp::kStateLoad) {
             const bool loaded = port.LoadState(path, error);
             if (!loaded) {
                 fprintf(stderr, "state %d: %s\n", slot, error.c_str());
             }
             say(loaded ? "STATE LOADED  SLOT " + std::to_string(slot) : "NO STATE IN SLOT " + std::to_string(slot));
+            return loaded;
         } else if (press & (recomp::kStateSlotPrev | recomp::kStateSlotNext)) {
             port.menu.SetSlot(slot + (press & recomp::kStateSlotNext ? 1 : -1));
             std::string line = port.menu.SlotLine(port.menu.Slot());
@@ -734,10 +740,117 @@ int RunWindowed(Port &port) {
             }
             say(line);
         }
+        return true;
     };
     // A Multi game run (the launcher's Multi game page): N or a gamepad's left shoulder for the next game, F or
     // the left trigger held to fast-forward (each when the player has not given it to the game)
     const bool multi = !MultiGame().empty();
+#ifdef __amigaos4__
+    // AmigaOS 4: the ARexx port's commands (recomp-common/amiga_rexx.h), each as the key or the menu row that does it.
+    // Online, the ones that would change the match (PAUSE, RESUME, SAVESTATE, LOADSTATE) answer 5, not now.
+    std::string rexxResult;
+    std::function<const char *(const std::string &, const std::string &, int &)> rexxCommand =
+        [&](const std::string &command, const std::string &argument, int &rc) -> const char * {
+        rc = 0;
+        auto onOff = [&](bool now, bool &to) { // ON, OFF, or nothing: the other way
+            if (argument.empty()) {
+                to = !now;
+                return true;
+            }
+            std::string word = argument;
+            for (char &c : word) {
+                c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
+            }
+            to = word == "ON";
+            return word == "ON" || word == "OFF";
+        };
+        auto slotArgument = [&](int &slot) { // (the current slot, or 1 to the menu's last)
+            slot = port.menu.Slot();
+            if (argument.empty()) {
+                return true;
+            }
+            char *end = nullptr;
+            const long asked = strtol(argument.c_str(), &end, 10);
+            if (*end || asked < 1 || asked > 99) {
+                return false;
+            }
+            port.menu.SetSlot(static_cast<int>(asked));
+            slot = port.menu.Slot();
+            return slot == asked; // (a slot past the menu's last is refused: SetSlot goes around)
+        };
+        if (command == "QUIT" || command == "CLOSE") {
+            SDL_Event quit{};
+            quit.type = SDL_EVENT_QUIT; // (as the window's close gadget)
+            SDL_PushEvent(&quit);
+        } else if (command == "PAUSE" || command == "RESUME") {
+            if (port.net) {
+                rc = 5;
+            } else if (port.paused != (command == "PAUSE")) {
+                port.Key('p');
+            }
+        } else if (command == "RESET") {
+            port.Key('r'); // (as F3; online, for both players)
+        } else if (command == "SAVESTATE" || command == "LOADSTATE") {
+            int slot = 0;
+            if (port.net) {
+                rc = 5;
+            } else if (!slotArgument(slot)) {
+                rc = 10;
+            } else if (!stateKey(command == "SAVESTATE" ? recomp::kStateSave : recomp::kStateLoad)) {
+                rc = 10;
+            } else {
+                rexxResult = std::to_string(slot);
+                return rexxResult.c_str();
+            }
+        } else if (command == "SLOT") {
+            int slot = 0;
+            if (!slotArgument(slot)) {
+                rc = 10;
+            } else {
+                rexxResult = std::to_string(slot);
+                return rexxResult.c_str();
+            }
+        } else if (command == "SCREENSHOT") {
+            if (!port.Screenshot()) {
+                rc = 10;
+            }
+        } else if (command == "FULLSCREEN") {
+            bool full = false;
+            if (!onOff(IsFullScreen(window), full)) {
+                rc = 10;
+            } else if (full != IsFullScreen(window)) {
+                GoFullScreen(window, full);
+            }
+        } else if (command == "MUTE") {
+            bool mute = false;
+            if (!onOff(port.menu.muted, mute)) {
+                rc = 10;
+            } else {
+                port.menu.muted = mute;
+            }
+        } else if (command == "MENU") {
+            toggleMenu();
+        } else if (command == "SHOW") {
+            SDL_RaiseWindow(window);
+        } else if (command == "GAME") {
+            return GAME_ID;
+        } else if (command == "STATUS") {
+            return port.menu.IsOpen() ? "menu" : port.paused ? "paused" : "running";
+        } else if (command == "FRAME") {
+            rexxResult = std::to_string(port.frame);
+            return rexxResult.c_str();
+        } else if (command == "VERSION") {
+            rexxResult = std::string(GAME_TITLE " ") + port::BuildVersion();
+            return rexxResult.c_str();
+        } else if (command == "HELP") {
+            return "QUIT CLOSE PAUSE RESUME RESET SAVESTATE LOADSTATE SLOT SCREENSHOT FULLSCREEN MUTE MENU SHOW GAME STATUS "
+                   "FRAME VERSION HELP";
+        } else {
+            rc = 10;
+        }
+        return nullptr;
+    };
+#endif
     // (a touch screen's controls: touch.h)
     TouchControls touch;
     // The mouse pointer hidden while it is still (recomp-common's idle_cursor.h), and kept while something takes the mouse
@@ -881,6 +994,13 @@ int RunWindowed(Port &port) {
         if (port.typing && (!port.net || port.connecting)) {
             chatOpen(false); // (the match over, or waited for again)
         }
+#ifdef __amigaos4__
+        amiga_rexx_poll(
+            [](void *user, const char *command, const char *argument, int *rc) -> const char * {
+                return (*static_cast<decltype(rexxCommand) *>(user))(command, argument, *rc);
+            },
+            &rexxCommand);
+#endif
         while (SDL_PollEvent(&ev)) {
             idleMouse.Event(ev);
             if ((ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || ev.type == SDL_EVENT_GAMEPAD_BUTTON_UP) &&

@@ -20,6 +20,18 @@
 
 namespace launcher {
 
+// Where the games' logs are kept apart from their folders (empty: in each game's own folder). AmigaOS 4: logs/ beside
+// the program, set as the launcher starts, so they are with the program wherever it is put.
+inline std::filesystem::path& logs_root() {
+    static std::filesystem::path root;
+    return root;
+}
+
+// A game's logs folder, from the game's folder: logs/ in it, or logs_root()/<its folder's name>
+inline std::filesystem::path logs_of(const std::filesystem::path& game_folder) {
+    return logs_root().empty() ? game_folder / "logs" : logs_root() / game_folder.filename();
+}
+
 // Before a start: game.log becomes game.1.log, game.1.log game.2.log (the oldest goes), so that starting the game again
 // to show what went wrong keeps the run that it went wrong in
 inline void rotate_logs(const std::filesystem::path& logs) {
@@ -137,7 +149,7 @@ inline std::string support_report(const std::string& about, const std::filesyste
     if (!text.empty() && text.back() != '\n') {
         text += '\n';
     }
-    const std::vector<std::filesystem::path> runs = kept_runs(folder / "logs");
+    const std::vector<std::filesystem::path> runs = kept_runs(logs_of(folder));
     if (runs.empty()) {
         text += "\n(no log yet: this game hasn't been played)\n";
     }

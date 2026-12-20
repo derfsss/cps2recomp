@@ -11,7 +11,10 @@
 #elif defined(_WIN32)
 #include <windows.h>
 #elif defined(__amigaos4__)
-// (AmigaOS 4: clib4 has no posix_spawn; programs are not run yet, see run_program)
+// (AmigaOS 4: clib4 has no posix_spawn; only curl's requests are made, with libcurl, see run_program)
+#ifdef RECOMP_AMIGA_CURL
+#include "amiga_curl.h"
+#endif
 #else
 #include <fcntl.h>
 #include <spawn.h>
@@ -114,7 +117,13 @@ int run_program(const fs::path& program, const std::vector<std::string>& args, s
 #if defined(__ANDROID__)
     return program == curl_program() ? android_curl(args, output) : -1;
 #elif defined(__amigaos4__)
-    // (AmigaOS 4: not yet; online play's requests, which run curl, are not made)
+    // (AmigaOS 4: curl's requests made with libcurl, linked in, where the project has it (the launcher's covers);
+    // no other program is run)
+#ifdef RECOMP_AMIGA_CURL
+    if (program == curl_program()) {
+        return amiga_curl(args, output);
+    }
+#endif
     (void)program;
     (void)args;
     (void)output;

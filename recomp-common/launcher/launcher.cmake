@@ -86,6 +86,14 @@ add_library(launcher_imgui STATIC
 target_include_directories(launcher_imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
 target_compile_definitions(launcher_imgui PUBLIC IMGUI_DEFINE_MATH_OPERATORS IMGUI_DISABLE_OBSOLETE_FUNCTIONS IMGUI_DISABLE_DEMO_WINDOWS IMGUI_DISABLE_DEBUG_TOOLS)
 target_link_libraries(launcher_imgui PUBLIC SDL3::SDL3)
+if(AMIGAOS4)
+    # (AmigaOS 4: no fork(), which ImGui's default "open in the shell" uses)
+    target_compile_definitions(launcher_imgui PUBLIC IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS)
+    # (big-endian PowerPC: a colour packed with red in the high byte, so that its bytes in memory are red, green, blue,
+    # alpha, as SDL_Color has them, which the SDL renderer backend reads them as)
+    target_compile_definitions(launcher_imgui PUBLIC IM_COL32_R_SHIFT=24 IM_COL32_G_SHIFT=16 IM_COL32_B_SHIFT=8 IM_COL32_A_SHIFT=0
+                               IM_COL32_A_MASK=0x000000FF)
+endif()
 
 # The fonts, compiled in (blob("font_regular") / blob("font_semibold") for ui.cpp), and the country flags (blob("flags"):
 # flags.cpp).
@@ -123,6 +131,17 @@ if(LAUNCHER_MENU_BUTTON)
     target_compile_definitions(launcher PRIVATE RECOMP_MENU_BUTTON_DEFAULT="${LAUNCHER_MENU_BUTTON}")
 endif()
 target_link_libraries(launcher PRIVATE launcher_imgui)
+if(AMIGAOS4)
+    # (AmigaOS 4: the game started with dos.library, in C: src/amiga_process.c)
+    enable_language(C)
+    target_sources(launcher PRIVATE ${RECOMP_LAUNCHER_DIR}/src/amiga_process.c ${RECOMP_LAUNCHER_DIR}/../amiga_rexx.c
+        ${RECOMP_LAUNCHER_DIR}/../amiga_system.c)
+    target_link_libraries(launcher PRIVATE atomic) # (64-bit atomics on 32-bit PowerPC)
+    # (curl's requests, the covers' downloads, made with the SDK's libcurl and its OpenSSL, linked in: src/amiga_curl.cpp)
+    target_sources(launcher PRIVATE ${RECOMP_LAUNCHER_DIR}/src/amiga_curl.cpp)
+    target_compile_definitions(launcher PRIVATE RECOMP_AMIGA_CURL=1)
+    target_link_libraries(launcher PRIVATE curl ssl crypto z pthread)
+endif()
 if(ANDROID)
     target_link_libraries(launcher PRIVATE log)
 endif()

@@ -3,6 +3,7 @@
 //
 // The port's entry point: reads the ROM set, runs the game, shows and plays what it makes.
 #include "game_info.h"
+#include "../recomp-common/amiga_system.h"
 
 #include "../runtime/game.h"
 #include "../runtime/lift.h"
@@ -1747,7 +1748,7 @@ bool Port::Init(std::string &error) {
         if (ReadFile(scoresPath, data) && !scores.Read(data)) {
             fprintf(stderr, "%s cannot be used: kept as scores.bin.bad\n", scoresPath.c_str());
             std::error_code ignored;
-            std::filesystem::rename(std::filesystem::u8path(scoresPath), std::filesystem::u8path(scoresPath + ".bad"), ignored);
+            recomp::ReplaceFile(std::filesystem::u8path(scoresPath), std::filesystem::u8path(scoresPath + ".bad"), ignored);
         }
     }
     SyncBoardFreePlay(true);
@@ -4137,7 +4138,7 @@ void Port::SaveScores(bool atEnd) {
         return;
     }
     std::error_code failed;
-    std::filesystem::rename(std::filesystem::u8path(scoresPath + ".new"), std::filesystem::u8path(scoresPath), failed);
+    recomp::ReplaceFile(std::filesystem::u8path(scoresPath + ".new"), std::filesystem::u8path(scoresPath), failed);
 }
 
 void Port::ScoresPutOver() {
@@ -4968,13 +4969,40 @@ static const char *const kExeSuffix = ".exe";
 static const char *const kExeSuffix = "";
 #endif
 
-// The launcher's player name ([online] name in its launcher.ini: the collection's, or the game's own launcher's),
-// for a match hosted from the in-game menu
-std::filesystem::path LauncherFolder() {
+// The folder the launcher is in, with '/' or ':' at its end ("" when SDL can't say): the program's own, or on AmigaOS
+// 4 the one above it when the collection's launcher is there, its games being in games/ beside the launcher
+std::string LauncherBase() {
     const char *base = SDL_GetBasePath();
     if (!base) {
         return {};
     }
+    std::string folder = base;
+#ifdef __amigaos4__
+    // (as a string: std::filesystem there takes "Work:" as a root name, and "/" at a path's start means the folder above)
+    std::string up = folder;
+    if (!up.empty() && up.back() == '/') {
+        up.pop_back();
+    }
+    const size_t cut = up.find_last_of("/:");
+    if (cut != std::string::npos) {
+        const std::string parent = up.substr(0, cut + 1);
+        std::error_code missing;
+        if (std::filesystem::exists(parent + "cps2recomp-launcher", missing)) {
+            return parent;
+        }
+    }
+#endif
+    return folder;
+}
+
+// The launcher's player name ([online] name in its launcher.ini: the collection's, or the game's own launcher's),
+// for a match hosted from the in-game menu
+std::filesystem::path LauncherFolder() {
+    const std::string launcherBase = LauncherBase();
+    if (launcherBase.empty()) {
+        return {};
+    }
+    const char *base = launcherBase.c_str();
     std::error_code missing;
     const bool collection = !std::filesystem::exists(std::string(base) + GAME_ID "-launcher" + kExeSuffix, missing);
     const std::string name = recomp::FolderName(collection ? "CPS-2 Recomp" : GAME_NAME);  // (as the launcher names it)
@@ -6651,10 +6679,10 @@ bool InCollection() {
     return true; // (Android has only the collection's app)
 #endif
     static const bool collection = [] {
-        const char *base = SDL_GetBasePath();
+        const std::string base = LauncherBase();  // (AmigaOS: the folder above games/)
         std::error_code missing;
-        return base && !std::filesystem::exists(std::string(base) + GAME_ID "-launcher" + kExeSuffix, missing) &&
-               std::filesystem::exists(std::string(base) + "cps2recomp-launcher" + kExeSuffix, missing);
+        return !base.empty() && !std::filesystem::exists(base + GAME_ID "-launcher" + kExeSuffix, missing) &&
+               std::filesystem::exists(base + "cps2recomp-launcher" + kExeSuffix, missing);
     }();
     return collection;
 }
@@ -7071,10 +7099,11 @@ bool ParseArgs(int argc, char **argv, port::Options &o) {
 // the collection's (cps2recomp-launcher: then at this game's page, or --play ID). True: it was started.
 #ifndef __ANDROID__
 bool StartLauncher() {
-    const char *base = SDL_GetBasePath();
-    if (!base) {
+    const std::string launcherBase = port::LauncherBase();  // (AmigaOS: the folder above games/)
+    if (launcherBase.empty()) {
         return false;
     }
+    const char *base = launcherBase.c_str();
     const char *kExe = port::kExeSuffix;
     std::string launcher = std::string(base) + GAME_ID "-launcher" + kExe;
     std::error_code missing;
@@ -7314,6 +7343,10 @@ static LONG WINAPI SayCrash(EXCEPTION_POINTERS *e) {
 #endif
 
 int main(int argc, char **argv) {
+    // (AmigaOS 4: the release and mesa.library it needs, or a requester saying what is missing: amiga_system.h)
+    if (!amiga_system_ok(GAME_NAME)) {
+        return 20;
+    }
 #ifdef _WIN32
     // (a windowed program has no console: started from one, its output goes there, unless it was sent elsewhere)
     if (!GetStdHandle(STD_ERROR_HANDLE) && AttachConsole(ATTACH_PARENT_PROCESS)) {
@@ -7583,7 +7616,7 @@ int main(int argc, char **argv) {
         const std::filesystem::path part(std::u8string(videoPart.begin(), videoPart.end()));
         const std::filesystem::path whole(std::u8string(p.opt.videoOut.begin(), p.opt.videoOut.end()));
         if (videoSaved && p.exportDone) {
-            std::filesystem::rename(part, whole, error);
+            recomp::ReplaceFile(part, whole, error);
         }
         if (!videoSaved || !p.exportDone || error) {
             std::filesystem::remove(part, error);

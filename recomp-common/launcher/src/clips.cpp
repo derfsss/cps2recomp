@@ -7,6 +7,7 @@
 #include <fstream>
 
 #include "preview.h"
+#include "folders.h"
 
 // (stb_image_write's JPEG writer alone, and stb_image's reader: jpeg_to_png.cpp has its implementation)
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -95,7 +96,7 @@ bool make(const std::filesystem::path& program, const std::vector<std::string>& 
         }
     }
     std::error_code error;
-    std::filesystem::rename(part, out, error);
+    recomp::ReplaceFile(part, out, error);
     if (error) {
         why = error.message();
         return false;

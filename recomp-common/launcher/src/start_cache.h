@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "launcher.h"
+#include "folders.h"
 
 namespace launcher {
 
@@ -82,7 +83,7 @@ inline bool write_atomic(const std::filesystem::path& path, const std::string& c
             return false;
         }
     }
-    std::filesystem::rename(part, path, error);
+    recomp::ReplaceFile(part, path, error);
     if (error) {
         std::filesystem::remove(part, error);
         return false;
@@ -197,7 +198,7 @@ public:
         if (stamp.empty()) {
             return false;
         }
-        const auto it = entries_.find(program.u8string());
+        const auto it = entries_.find(key_of(program));
         if (it == entries_.end() || it->second.stamp != stamp || it->second.output.empty()) {
             return false;
         }
@@ -213,10 +214,19 @@ public:
         if (stamp.empty()) {
             return;
         }
-        entries_[program.u8string()] = {stamp, output};
+        entries_[key_of(program)] = {stamp, output};
     }
 
 private:
+    // (AmigaOS 4: the program's name only, the games being beside the launcher, so the folder can be moved or copied
+    // elsewhere with the cache still good: Copy CLONE keeps the dates the stamp has)
+    static std::string key_of(const std::filesystem::path& program) {
+#ifdef __amigaos4__
+        return program.filename().u8string();
+#else
+        return program.u8string();
+#endif
+    }
     struct Entry {
         std::string stamp;
         std::string output;

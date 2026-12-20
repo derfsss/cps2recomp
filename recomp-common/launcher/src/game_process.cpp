@@ -16,6 +16,10 @@
 #include <cstdlib>
 #elif defined(_WIN32)
 #include <windows.h>
+#elif defined(__amigaos4__)
+#include "amiga_process.h"
+
+#include <cstdlib>
 #else
 #include <fcntl.h>
 #include <spawn.h>
@@ -133,6 +137,86 @@ std::string GameProcess::output_of(const std::filesystem::path& program, const s
         std::free(text);
     }
     dlclose(library);
+    return output;
+}
+
+#elif defined(__amigaos4__)
+
+// AmigaOS 4: no posix_spawn in clib4. Each program runs through a shell (amiga_process.c); a game is waited for on a
+// thread of its own, so the launcher goes on drawing meanwhile.
+namespace {
+// "program" "arg" ...: each quoted, a quote or star in one escaped with a star, as the shell reads them
+std::string amiga_command(const std::filesystem::path& program, const std::vector<std::string>& args) {
+    std::string line;
+    auto add = [&line](const std::string& text) {
+        line += '"';
+        for (char c : text) {
+            if (c == '"' || c == '*') {
+                line += '*';
+            }
+            line += c;
+        }
+        line += "\" ";
+    };
+    add(program.string());
+    for (const std::string& arg : args) {
+        add(arg);
+    }
+    return line;
+}
+
+// The game's thread: runs it and waits for it, then notes how it ended and has the launcher drawn again
+void amiga_wait(std::string line, std::string folder, std::string log, std::atomic<int>* exit_code, std::atomic<bool>* running) {
+    long dos_error = 0;
+    const int code = amiga_run(line.c_str(), folder.c_str(), "NIL:", log.empty() ? nullptr : log.c_str(), &dos_error);
+    if (code == -1) {
+        fprintf(stderr, "launcher: could not start %s (DOS error %ld)\n", line.c_str(), dos_error);
+    }
+    exit_code->store(code);
+    running->store(false);
+    SDL_Event event{};
+    event.type = SDL_EVENT_USER;
+    SDL_PushEvent(&event);  // redraw the launcher
+}
+}  // namespace
+
+bool GameProcess::start(const std::filesystem::path& program, const std::vector<std::string>& args, const std::filesystem::path& folder, std::string& error,
+                        const std::filesystem::path& log) {
+    if (running_) {
+        error = "The game is already running.";
+        return false;
+    }
+    if (waiter_.joinable()) {
+        waiter_.join();
+    }
+    const std::string where = program.string();
+    if (!amiga_exists(where.c_str())) {
+        error = "The game could not be started: ";
+        error += where;
+        error += " is not there.";
+        return false;
+    }
+    running_ = true;
+    exit_code_ = 0;
+    waiter_ = std::thread(amiga_wait, amiga_command(program, args), folder.string(), log.string(), &exit_code_, &running_);
+    return true;
+}
+
+std::string GameProcess::output_of(const std::filesystem::path& program, const std::vector<std::string>& args) {
+    static std::atomic<int> count{0};
+    const std::string file = "T:launcher-output-" + std::to_string(count++);
+    long dos_error = 0;
+    amiga_run(amiga_command(program, args).c_str(), nullptr, file.c_str(), nullptr, &dos_error);
+    std::string output;
+    if (FILE* in = fopen(file.c_str(), "rb")) {
+        char buffer[4096];
+        size_t got;
+        while ((got = fread(buffer, 1, sizeof buffer, in)) > 0) {
+            output.append(buffer, got);
+        }
+        fclose(in);
+    }
+    remove(file.c_str());
     return output;
 }
 
