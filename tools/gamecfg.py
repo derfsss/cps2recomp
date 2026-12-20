@@ -110,6 +110,22 @@ def version_values(game):
     values = []
     for version in versions(game):
         cfg = load(version)
+        # (the program runs the game's own sources, at the game's places: a revision whose places differ, or which is
+        # made from other sources, would have hooks at the wrong instructions)
+        if cfg.get("sources", game) not in (game, own.get("sources", "")):
+            sys.exit("games/%s/game.cfg: played_by = %s, and its sources are %s's: the program has %s's"
+                     % (version, game, cfg["sources"], game))
+        family = os.path.join(ROOT, "games", version, "family.h")
+        if os.path.exists(family):
+            text = open(family).read()
+            if "places: begin" in text and "places: end" in text:
+                text = text.split("places: begin", 1)[1].split("places: end", 1)[0]
+                moved = [(a, b) for a, b in re.findall(r"\{\s*0x([0-9A-Fa-f]+),\s*0x([0-9A-Fa-f]+)\s*\}", text)
+                         if int(a, 16) != int(b, 16)]
+                if moved:
+                    sys.exit("games/%s/family.h: %d of the places its sources name are elsewhere than in %s (0x%s there, "
+                             "0x%s here): the program has %s's hooks at its own places (played_by)"
+                             % (version, len(moved), game, moved[0][0], moved[0][1], game))
         for key in sorted(set(own) | set(cfg)):
             if own.get(key, "") == cfg.get(key, "") or VERSION_OWN_KEYS.match(key):
                 continue

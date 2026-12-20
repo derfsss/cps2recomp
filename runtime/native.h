@@ -241,7 +241,7 @@ namespace native {
     }
 // Another game's hook inside a block (tools/recomp.py --other-hooks): looked for only when a hook is there
 #define INNER_HOOK(address)                                                                                            \
-    if (c.innerHooks && cps2recomp::RunHook(c, address)) {                                                             \
+    if (c.innerHooks && cps2recomp::RunInnerHook(c, address)) {                                                        \
         return;                                                                                                        \
     }
 // Leaving the routine for the block at `address`

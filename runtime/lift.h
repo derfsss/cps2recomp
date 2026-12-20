@@ -48,6 +48,10 @@ void AddWatch(uint32_t address, const char *name, HookFn fn);
 void RunPatched(M68K &c, uint32_t address);
 // For the run loop and translated code: runs the hook at the address, if there is one
 bool RunHook(M68K &c, uint32_t address);
+// A hook inside a block (INNER_HOOK: a part's, tools/recomp.py --other-hooks): RunHook, but in the check's run of the
+// translated code (CPS2RECOMP_CHECK) the block is left there, as the interpreter's run leaves it, and the run loop asks
+// the hook
+bool RunInnerHook(M68K &c, uint32_t address);
 bool HasHook(uint32_t address);
 
 // A rewrite: a routine of the game written again as ordinary C++ with names, which runs in the original's

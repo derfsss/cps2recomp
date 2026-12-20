@@ -477,6 +477,20 @@ void Call(M68K &c, uint32_t address) {
     c.nativeWrites = kept;
 }
 
+bool RunInnerHook(M68K &c, uint32_t address) {
+#ifdef CPS2RECOMP_CHECK
+    if (check::side) {
+        // (where a block starts the run loop has asked the hook already, as for any hook there)
+        if (!HasHook(address) || g_inOriginal || !GetTables().Inside(address)) {
+            return false;
+        }
+        c.pc = address; // (the check's run of the translated code ends where the interpreter's does: RunChecked)
+        return true;
+    }
+#endif
+    return RunHook(c, address);
+}
+
 bool RunHook(M68K &c, uint32_t address) {
     if (!HasHook(address) || g_inOriginal) {
         return false;
@@ -842,7 +856,10 @@ void M68K::RunChecked(uint64_t until) {
             cycles += m_cycles;
             // (a patched set's call over the game's code can come back inside one of its instructions: a place no block
             // starts at, where the translated code leaves off all the same. What follows is the interpreter's alone.)
-        } while (!stopped && tables.Inside(pc) && !(patched && fn && !check::handed && pc == native.pc && cycles == native.cycles));
+            // (a hook inside the block, a part's: the block is left there, by the translated code too, RunInnerHook, and
+            // the hook is asked as at a block's start)
+        } while (!stopped && tables.Inside(pc) && !(innerHooks && HasHook(pc)) &&
+                 !(patched && fn && !check::handed && pc == native.pc && cycles == native.cycles));
         check::noting = false;
         if (!fn || check::handed) {
             continue;
