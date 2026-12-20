@@ -84,6 +84,9 @@ struct GameInfo {
     // When it went into the port (game.cfg's added: "YYYY-MM-DD HH:MM", its game.cfg's first commit; ""): the Library's
     // Sort > Date added (launcher::CollectionGame::added)
     const char* added;
+    // The game whose program plays it (game.cfg's played_by, for a game with sources of its own: a part of that program,
+    // which --game ID starts; "": its own program)
+    const char* played_by;
 };
 #ifdef LAUNCHER_COLLECTION
 const GameInfo* game_of_set(const char* set);
@@ -542,9 +545,14 @@ launcher::Description describe_game(const GameInfo& game) {
 #ifdef LAUNCHER_COLLECTION
     patched = patched_set_of(game);
 #endif
-    d.arguments = [switches, extra, guests, patched](const launcher::Launch& launch) {
+    // (a game that is a part of another's program: which of its games to start)
+    const std::string part = game.played_by && *game.played_by ? game.id : "";
+    d.arguments = [switches, extra, guests, patched, part](const launcher::Launch& launch) {
         std::vector<std::string> args = {"--rom", launch.file, "--eeprom", (launch.folder / "saves" / "eeprom.bin").generic_u8string(),
                                          "--settings", (launch.folder / "settings.ini").generic_u8string()};
+        if (!part.empty()) {
+            args.insert(args.begin(), {"--game", part});
+        }
         if (!patched.empty()) {
             args.insert(args.end(), {"--patched", patched});
         }
@@ -702,11 +710,14 @@ const GameInfo* game_of_id(const std::string& id) {
 }
 // What a game's program is told with --patched: a patched set's name, "none" for a game that has some, "" for the rest
 std::string patched_set_of(const GameInfo& game) {
+    if (*game.played_by) {
+        return "";  // (a part of another game's program: --game)
+    }
     if (std::string(game.exe) != game.id) {
         return game.rom_set;
     }
     for (const GameInfo& one : kGames) {
-        if (std::string(one.exe) == game.id && std::string(one.id) != game.id) {
+        if (std::string(one.exe) == game.id && std::string(one.id) != game.id && !*one.played_by) {
             return "none";
         }
     }

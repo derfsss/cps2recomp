@@ -10,7 +10,8 @@
 # each system, and it is never what a release holds. GAMES="a b" builds those games only (a test; a release
 # has them all).
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-GAMES="${GAMES:-$(cd "$ROOT/games" && for cfg in */game.cfg; do printf '%s ' "${cfg%/game.cfg}"; done)}"
+# (a game another's program plays, game.cfg's played_by, has no program of its own: in that game's)
+GAMES="${GAMES:-$(cd "$ROOT/games" && for cfg in */game.cfg; do grep -q '^played_by' "$cfg" || printf '%s ' "${cfg%/game.cfg}"; done)}"
 VERSION="${VERSION:-$(cat "$ROOT/VERSION")}"
 OUT="$ROOT/build/release"
 DEPS="$ROOT/build/deps"
@@ -82,6 +83,7 @@ build_programs() {
     setup_ccache "$(basename "$build")"
     translate_games
     list=""
+    rows=""
     work="$ROOT/work"
     [ "${NO_GAME_CODE:-}" = 1 ] && work="$build/no-game-code"
     for game in $GAMES; do
@@ -101,11 +103,20 @@ build_programs() {
             exit 1
         fi
         list="$list${list:+;}$game"
+        # (the games its program plays with sources of their own, game.cfg's played_by: parts of it, built with it, and
+        # rows of the launcher's; in a build with no translated code, their headers made here)
+        for part in $(cd "$ROOT" && python3 tools/gamecfg.py --parts "$game"); do
+            if [ "${NO_GAME_CODE:-}" = 1 ]; then
+                mkdir -p "$work/$part/gen"
+                (cd "$ROOT" && python3 tools/gamecfg.py --header "$work/$part/gen/game_info.h" "$part")
+            fi
+            rows="$rows${rows:+;}$part"
+        done
     done
     cmake -S "$ROOT" -B "$build/games" -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAMES="$list" \
         -DGAMES_ROOT="$ROOT/games" -DWORK_ROOT="$work" $CCACHE_ARGS "$@" | grep "cps2recomp:"
     cmake --build "$build/games"
-    cmake -S "$ROOT/launcher" -B "$build/launcher" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCOLLECTION=ON -DGAMES="$list" \
+    cmake -S "$ROOT/launcher" -B "$build/launcher" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCOLLECTION=ON -DGAMES="$list${rows:+;}$rows" \
         -DGAME_NAME="$NAME" -DGAME_EXE="$EXE" -DAPP_ID="$APP_ID" -DHOME_ENV=CPS2RECOMP_HOME \
         -DDISCLAIMER="Not affiliated with Capcom." -DCOLLECTION_VERSION="$VERSION" $CCACHE_ARGS "$@" >/dev/null
     cmake --build "$build/launcher"

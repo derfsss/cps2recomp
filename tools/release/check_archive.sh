@@ -9,7 +9,7 @@
 #   check_archive.sh [--no-game-code] ARCHIVE...
 set -eu
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-GAMES="${GAMES:-$(cd "$ROOT/games" && for cfg in */game.cfg; do printf '%s ' "${cfg%/game.cfg}"; done)}"
+GAMES="${GAMES:-$(cd "$ROOT/games" && for cfg in */game.cfg; do grep -q '^played_by' "$cfg" || printf '%s ' "${cfg%/game.cfg}"; done)}"
 status=0
 kind=release
 if [ "${1:-}" = "--no-game-code" ]; then kind=nocode; shift; fi

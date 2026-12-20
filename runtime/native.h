@@ -53,6 +53,10 @@ struct NativeCode {
     const uint32_t *k = nullptr;
     const NativeSet *sets = nullptr;
     size_t setCount = 0;
+    // another game's hooks (a part of the program: tools/recomp.py --other-hooks), which the translated code looks for
+    // only when one of them is made (INNER_HOOK, M68K::innerHooks); nullptr and 0 for none
+    const uint32_t *otherHooks = nullptr;
+    size_t otherHookCount = 0;
 };
 // The set to be played: its numbers, and the translated code where that set has it (before the first Run)
 void UseSet(M68K &c, const char *set);

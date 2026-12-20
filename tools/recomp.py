@@ -277,6 +277,8 @@ def emit_routine(out, head, members, blocks, mem, hooks=(), watches=(), sound_bu
         out.append("    BLOCK(%s, 0x%Xu)" % (label(addr), A(addr)))
         if addr in hooks:
             out.append("    HOOK(0x%Xu)" % A(addr))
+        elif addr in inner_hooks:
+            out.append("    INNER_HOOK(0x%Xu)" % A(addr))
         # (the board's bus waits, when the machine counts them: one a word of each instruction, as the interpreter's
         # fetches have them, and a word more where a one-word instruction goes elsewhere, as the 68000 then fetches
         # two words there (M68K::RefillWait); added up over the instructions that run on, and charged before one that
@@ -455,9 +457,9 @@ def find_moved(mem, other, routines, blocks):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--program", required=True)
+    ap.add_argument("--program", default=None, help="the deciphered program (not with --print-hooks)")
     ap.add_argument("--entries", default=None)
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--out", default=None)
     ap.add_argument("--limit", default=None, help="the end of the code (hex); default: the whole program")
     ap.add_argument("--no-tables", action="store_true", help="do not look for jump tables")
     ap.add_argument("--guess", default=None,
@@ -492,8 +494,10 @@ def main():
                     help="keep the time each instruction that reads or writes memory starts at (a QSound's shared memory and a CPS-2's "
                          "object RAM answer by when they are asked)")
     args = ap.parse_args()
+    if not args.print_hooks and not (args.program and args.out):
+        ap.error("--program and --out are needed")
 
-    mem = open(args.program, "rb").read()
+    mem = open(args.program, "rb").read() if args.program else bytes(8)
     limit = int(args.limit, 16) if args.limit else len(mem)
     reset = int.from_bytes(mem[4:8], "big")
     entries = [reset]
@@ -602,9 +606,9 @@ def main():
         # (a patched set's changed instruction has to be one of the translation's, or the old one would run unseen)
         if address not in insns and any(b.addr <= address < b.end for b in blocks.values()):
             sys.exit("recomp: patched_at %06X is inside an instruction, not at its start" % address)
-    # (another game's hooks: where a block starts a hook as any; inside a block one looked for only when that game is played)
-    inner_hooks = {h for h in other_hooks if h in insns and h not in blocks}
-    hooks = sorted(set(hooks) | {h for h in other_hooks if h in blocks})
+    # (another game's hooks, where a block starts or inside one: looked for only when a game whose hooks they are is played,
+    # INNER_HOOK, so that this game's own code is as it was but for a test of a flag there)
+    inner_hooks = {h for h in other_hooks if h in insns}
     # Routines start at the reset entry and at call targets; then at whatever else nothing took in
     first = [reset] + sorted(calls - {reset})
     routines = make_routines(blocks, first, [e for e in entries + guessed if e not in calls] + sorted(starts))
@@ -699,6 +703,9 @@ def main():
     for addr in sorted(blocks):
         table.append("    {0x%X, 0x%X}," % (addr, blocks[addr].end))
     table += ["};", "", "static const uint32_t kHooks[] = {" + "".join("0x%X, " % h for h in sorted(set(hooks) | inner_hooks)) + "0};", ""]
+    if inner_hooks:
+        # (the other games' hooks: when one of them is made, the translated code looks for them, M68K::innerHooks)
+        table += ["static const uint32_t kOtherHooks[] = {" + "".join("0x%X, " % h for h in sorted(inner_hooks)) + "0};", ""]
     if moved or same_place:
         # the numbers of K(n): the translated program's, and each moved set's (its own where it has the routine)
         def numbers(name, which):
@@ -723,7 +730,11 @@ def main():
         table += ["static const NativeSet kSets[] = {"] + sets + ["};", ""]
         table += ["const NativeCode kNativeCode = {kEntries, sizeof(kEntries) / sizeof(kEntries[0]), kRanges,",
                   "                                sizeof(kRanges) / sizeof(kRanges[0]), kHooks, %d, nullptr," % len(set(hooks) | inner_hooks),
-                  "                                kNumbers, kSets, %d};" % len(sets), ""]
+                  "                                kNumbers, kSets, %d%s};" % (len(sets), ", kOtherHooks, %d" % len(inner_hooks) if inner_hooks else ""), ""]
+    elif inner_hooks:
+        table += ["const NativeCode kNativeCode = {kEntries, sizeof(kEntries) / sizeof(kEntries[0]), kRanges,",
+                  "                                sizeof(kRanges) / sizeof(kRanges[0]), kHooks, %d, nullptr," % len(set(hooks) | inner_hooks),
+                  "                                nullptr, nullptr, 0, kOtherHooks, %d};" % len(inner_hooks), ""]
     else:
         table += ["const NativeCode kNativeCode = {kEntries, sizeof(kEntries) / sizeof(kEntries[0]), kRanges,",
                   "                                sizeof(kRanges) / sizeof(kRanges[0]), kHooks, %d};" % len(set(hooks) | inner_hooks), ""]

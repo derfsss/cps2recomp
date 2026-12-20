@@ -318,6 +318,16 @@ its board options and cheats: `runtime/game_values.h`) are written in the game's
   differ, as each build's blocks count the cycles where they end).
 - `--cpu native` and `--cpu blocks` give the same `--hash-log`, and `make check-blocks ARGS="--rom-set <set>"` passes.
 
+A game with sources of its own on the same set as the game whose program plays it (Vampire Savior Definitive, on Vampire
+Savior's) is a part of that program instead. It is in that game's tile, in its Version list, with its own settings and
+saves, and the launcher starts the program with `--game <id>`. The game's build compiles the part's sources and the files
+that take a game's headers again with the part's own (`make part-gen`, in `work/<id>/gen`), and `tools/game_part.py`
+makes them one object whose names are the part's own (`<id>__name`), but for those the toolkit has too, which the two
+share. The translated code is the game's: the places the part's sources hook are in it too (`tools/recomp.py
+--other-hooks`), looked for only when the part is played (`INNER_HOOK`), so the game's own code is as fast as before.
+Its other set (`extra_set`) is read by the program with `--game` (`--dump-program`). The checks are the same: the part
+on the interpreter gives the hashes its own build gave, and `--game <id>` with `make check-blocks` passes.
+
 ## A CPS-1 game
 
 The CPS-2 grew out of the CPS-1, and the toolkit runs CPS-1 games with QSound (the "CPS-1.5": Cadillacs and Dinosaurs,

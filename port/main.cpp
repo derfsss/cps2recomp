@@ -6849,6 +6849,7 @@ void Usage() {
             "%s\n"
             "  --rom PATH             the ROM set (%s): a folder with its files, or its zip, 7z or rar\n"
             "  --patched NAME         only this patched set of the game (docs/TOOLKIT.md), or \"none\" of them\n"
+            "  --game ID              another game this program plays as a part of it (game.cfg's played_by)\n"
             "  --rom-set NAME         which of the game's sets to play (mvscj, say), when several regions' are there\n"
             "  --rom2 PATH            (a game that reads another set too) that set: a folder, zip, 7z or rar (else\n"
             "                         beside --rom, by the set's name)\n"
@@ -6973,13 +6974,15 @@ bool ParseArgs(int argc, char **argv, port::Options &o) {
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         auto next = [&]() -> const char * { return i + 1 < argc ? argv[++i] : ""; };
-        if (a == "--rom" || a == "--rom-set" || a == "--patched" || a == "--rom2" || a == "--guest") {
+        if (a == "--rom" || a == "--rom-set" || a == "--patched" || a == "--rom2" || a == "--guest" || a == "--game") {
             o.romArgs.insert(o.romArgs.end(), {a, i + 1 < argc ? argv[i + 1] : ""}); // (for Side art's run: side_art.h)
         }
         if (a == "--rom") {
             o.romPath = next();
         } else if (a == "--patched") {
             o.patchedSet = next();
+        } else if (a == "--game") {
+            next(); // (which of the program's games: main, below)
         } else if (a == "--rom-set") {
             o.romSet = next();
         } else if (a == "--make-side-art") {
@@ -7501,7 +7504,8 @@ static LONG WINAPI SayCrash(EXCEPTION_POINTERS *e) {
 extern "C" const char __attribute__((used)) kStackCookie[] = "$STACK:4194304";
 #endif
 
-int main(int argc, char **argv) {
+// The game (main, below, starts it, or a part of the program: --game)
+extern "C" int cps2recomp_game_main(int argc, char **argv) {
     // (AmigaOS 4: the release and mesa.library it needs, or a requester saying what is missing: amiga_system.h)
     if (!amiga_system_ok(GAME_NAME)) {
         return 20;
@@ -7867,4 +7871,38 @@ int main(int argc, char **argv) {
         }
     }
     return ProgramEnded() >= 0 ? ProgramEnded() : result;
+}
+
+#ifdef GAME_PART_MAINS
+GAME_PART_MAINS
+#endif
+
+// The program's game, or another game that is a part of it (--game ID: game.cfg's played_by, a game with sources of its
+// own, on the same set; CMakeLists.txt's game parts, tools/game_part.py), which is then started as its own program is
+int main(int argc, char **argv) {
+    for (int i = 1; i + 1 < argc; i++) {
+        if (strcmp(argv[i], "--game") != 0) {
+            continue;
+        }
+        // (it stays in the arguments: the game takes it with the ROM sets', for its runs of the program, Side art's)
+        const std::string id = argv[i + 1];
+        if (id == GAME_ID) {
+            break;
+        }
+#ifdef GAME_PARTS
+        struct Part {
+            const char *id;
+            int (*main)(int, char **);
+        };
+        static const Part kParts[] = GAME_PARTS;
+        for (const Part &part : kParts) {
+            if (id == part.id) {
+                return part.main(argc, argv);
+            }
+        }
+#endif
+        fprintf(stderr, "%s: --game %s: no such game in this program\n", GAME_NAME, id.c_str());
+        return 2;
+    }
+    return cps2recomp_game_main(argc, argv);
 }

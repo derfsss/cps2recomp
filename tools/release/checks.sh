@@ -91,7 +91,7 @@ if [ "${1:-}" = --game ]; then
     exit $failed
 fi
 
-GAMES="${GAMES:-$(cd games && for cfg in */game.cfg; do printf '%s ' "${cfg%/game.cfg}"; done)}"
+GAMES="${GAMES:-$(cd games && for cfg in */game.cfg; do grep -q '^played_by' "$cfg" || printf '%s ' "${cfg%/game.cfg}"; done)}"
 unexplored=""
 for game in $GAMES; do
     [ -d "rom/$game" ] && [ ! -s "work/$game/entries.txt" ] && unexplored="$unexplored $game"

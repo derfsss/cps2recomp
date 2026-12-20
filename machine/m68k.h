@@ -262,8 +262,9 @@ public:
     // in that set's program, the address in the translated program of the block that starts there (kNotTranslated: none)
     const uint32_t *k = nullptr;
     bool moved = false;
-    // A hook of the game's is inside a block of the translated code (another game made from the program has it there:
-    // tools/recomp.py --other-hooks): translated code and the interpreter look for it there too (INNER_HOOK)
+    // A hook of the game's is at another game's place in the translated code (a part of the program, whose hooks the
+    // translation has too: tools/recomp.py --other-hooks): translated code looks for it there (INNER_HOOK), and the
+    // interpreter inside a block too
     bool innerHooks = false;
     const uint32_t *mainOf = nullptr;
     uint32_t mainOfCount = 0;

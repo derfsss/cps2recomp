@@ -62,6 +62,10 @@ PROGRAM := $(WORK)/program.bin
 # which looks for its routines in them (tools/recomp.py --other-programs)
 VERSION_SETS := $(shell $(CFG) --versions $(GAME))
 VERSION_PROGRAMS := $(patsubst %,$(WORK)/program_%.bin,$(VERSION_SETS))
+# The games its program plays with sources of their own (played_by: a part of the program, CMakeLists.txt): their headers
+# and hooks made by part-gen (GAME=the part), in their own work folders; the translation has their hooks too
+PARTS := $(shell $(CFG) --parts $(GAME))
+PART_HOOKS := $(patsubst %,work/%/gen/part_hooks.txt,$(PARTS))
 # The entries files: the addresses the game's code was seen to reach by computed jumps (68000; .z80: the sound
 # program's). The repository's lists (TRACKED) are added to this tree's (ENTRIES, where runs note what they reach)
 # before each translation, and explore and record add this tree's back to the repository's, so that what they find
@@ -71,7 +75,7 @@ TRACKED := games/$(GAME)/entries.txt
 # (this tree's lists into the repository's)
 KEEP_ENTRIES = $(CR)/tools/merge_entries.sh $(TRACKED) $(ENTRIES) && $(CR)/tools/merge_entries.sh $(TRACKED).z80 $(ENTRIES).z80
 
-.PHONY: all configure port gen run record explore check check-blocks check-sound check-rewrites check-rollback check-rewind check-run-ahead check-early check-early-moves check-online check-common launcher app clean
+.PHONY: all configure port gen gen-inputs part-gen run record explore check check-blocks check-sound check-rewrites check-rollback check-rewind check-run-ahead check-early check-early-moves check-online check-common launcher app clean
 # (on macOS the app bundle too, which is what the player opens: a bundle left from an older build hides what
 # changed since)
 ifeq ($(shell uname -s)$(NO_APP),Darwin)
@@ -86,6 +90,25 @@ endif
 gen:
 	@mkdir -p $(GEN)
 	@$(CR)/tools/merge_entries.sh -q $(ENTRIES) $(TRACKED); $(CR)/tools/merge_entries.sh -q $(ENTRIES).z80 $(TRACKED).z80
+	@$(MAKE) --no-print-directory gen-inputs
+	@for part in $(PARTS); do $(MAKE) --no-print-directory GAME=$$part MAIN=$(GAME) part-gen || exit 1; done
+	@if [ -f $(PROGRAM) ]; then \
+		python3 $(CR)/tools/recomp.py --program $(PROGRAM) --entries $(ENTRIES) --out $(GEN) \
+			--limit $(shell $(CFG) code_end $(GAME)) --list $(WORK)/program.lst \
+			--guess $(WORK)/guessed.txt --data $(PROGRAM).data --sound-bus \
+			--hook-sources "$(HOOK_SOURCES)" --places games/$(GAME)/family.h --hooks $(GEN)/graft_data_hooks.txt:$(GEN)/region_hooks.txt:$(GEN)/video_hooks.txt --watches $(GEN)/video_watches.txt --patches $(GEN)/patches.txt \
+			$(if $(VERSION_SETS),--other-programs $(wildcard $(VERSION_PROGRAMS))) \
+			$(if $(PARTS),--other-hooks $(shell echo $(PART_HOOKS) | tr " " ":")); \
+	fi
+	@if [ -f $(PROGRAM).z80 ]; then \
+		python3 $(CR)/tools/recompz80.py --program $(PROGRAM).z80 --entries $(ENTRIES).z80 --out $(GEN) \
+			--list $(WORK)/sound.lst $(if $(wildcard $(PROGRAM).z80ops),--opcodes $(PROGRAM).z80ops); \
+	fi
+
+# What the translation is made with besides the program: the game's header, its graft (another set's characters taken
+# in), and the lists of its hooks, watches and patched instructions
+gen-inputs:
+	@mkdir -p $(GEN)
 	@$(CFG) --header $(GEN)/game_info.h $(GAME)
 	@# (the map of this program in the other set's is made again whenever the game's entries have grown since: one
 	@# made from a fresh tree's first few entries knows little of the other set's code, and a graft from it gives
@@ -111,17 +134,17 @@ gen:
 	@# (the palette commit's two moves to the registers watched too, for when the game's own code runs it: lifts.cpp)
 	@commit=$$($(CFG) video_palette_commit $(GAME) | cut -d: -f1); if [ -n "$$commit" ]; then printf '%06X\n%06X\n' $$((0x$$commit)) $$((0x$$commit + 8)) >> $(GEN)/video_watches.txt; fi
 	@$(CFG) --patched-at $(GAME) > $(GEN)/patches.txt
-	@if [ -f $(PROGRAM) ]; then \
-		python3 $(CR)/tools/recomp.py --program $(PROGRAM) --entries $(ENTRIES) --out $(GEN) \
-			--limit $(shell $(CFG) code_end $(GAME)) --list $(WORK)/program.lst \
-			--guess $(WORK)/guessed.txt --data $(PROGRAM).data --sound-bus \
-			--hook-sources "$(HOOK_SOURCES)" --places games/$(GAME)/family.h --hooks $(GEN)/graft_data_hooks.txt:$(GEN)/region_hooks.txt:$(GEN)/video_hooks.txt --watches $(GEN)/video_watches.txt --patches $(GEN)/patches.txt \
-			$(if $(VERSION_SETS),--other-programs $(wildcard $(VERSION_PROGRAMS))); \
-	fi
-	@if [ -f $(PROGRAM).z80 ]; then \
-		python3 $(CR)/tools/recompz80.py --program $(PROGRAM).z80 --entries $(ENTRIES).z80 --out $(GEN) \
-			--list $(WORK)/sound.lst $(if $(wildcard $(PROGRAM).z80ops),--opcodes $(PROGRAM).z80ops); \
-	fi
+
+# A part of another game's program (played_by, with sources of its own; MAIN=that game): what its own files are compiled
+# with, and the places its sources hook, which the program's translation looks for (tools/recomp.py --other-hooks). Its
+# program is MAIN's (the same set), and the set it takes characters from is read by MAIN's program (--game, port)
+part-gen:
+	@mkdir -p $(GEN)
+	@$(CR)/tools/merge_entries.sh -q $(ENTRIES) $(TRACKED)
+	@for f in program.bin program.bin.data; do [ ! -f work/$(MAIN)/$$f ] || cmp -s work/$(MAIN)/$$f $(WORK)/$$f || cp work/$(MAIN)/$$f $(WORK)/$$f; done
+	@$(MAKE) --no-print-directory gen-inputs
+	@python3 $(CR)/tools/recomp.py --print-hooks --hook-sources "$(HOOK_SOURCES)" --places games/$(GAME)/family.h \
+		--hooks $(GEN)/graft_data_hooks.txt:$(GEN)/region_hooks.txt:$(GEN)/video_hooks.txt > $(GEN)/part_hooks.txt
 
 configure:
 	@cmake -S $(CR) -B $(B) -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAME=$(GAME) $(CCACHE_ARGS) \
@@ -136,6 +159,11 @@ port: gen configure
 	@if [ -z "$(NO_ROM)" ] && [ -n "$(VERSION_SETS)" ] && ! ls $(VERSION_PROGRAMS) > /dev/null 2>&1; then \
 		for set in $(VERSION_SETS); do $(PORT) --rom "$(ROM)" --rom-set $$set --dump-program $(WORK)/program_$$set.bin || exit 1; done; \
 		$(MAKE) --no-print-directory port; fi
+	@# (the parts' other sets, which they take characters from: by the program, which plays them)
+	@if [ -z "$(NO_ROM)" ]; then for part in $(PARTS); do \
+		if [ -n "$$($(CFG) extra_set $$part)" ] && [ ! -f work/$$part/program.bin.extra ]; then \
+			$(PORT) --game $$part --rom "$(ROM)" --dump-program work/$$part/program.bin || exit 1; again=1; fi; \
+		done; [ -z "$$again" ] || $(MAKE) --no-print-directory port; fi
 
 run: port
 	$(PORT) $(RUN_ARGS) $(ARGS)

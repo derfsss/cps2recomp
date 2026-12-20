@@ -138,6 +138,67 @@ foreach (toolkit cps2recomp_toolkit cps2recomp_toolkit_check)
     endif ()
 endforeach ()
 
+# A game's own sources (src/*.cpp) and those of the games it shares sources with (game.cfg's "sources": another game
+# made from the same program, whose sources name its places as At(0x...); the game's own family.h, in its folder, says
+# where they are in it), and their folders for the game's own sources, which use them
+function(cps2recomp_sources GAME_DIR OUT_SOURCES OUT_INCLUDES)
+    file(GLOB sources CONFIGURE_DEPENDS "${GAME_DIR}/src/*.cpp")
+    set(includes "")
+    file(STRINGS "${GAME_DIR}/game.cfg" shares REGEX "^sources[ \t]*=")
+    if (shares)
+        string(REGEX REPLACE "^sources[ \t]*=[ \t]*" "" shares "${shares}")
+        separate_arguments(shares)
+        foreach (other ${shares})
+            file(GLOB shared CONFIGURE_DEPENDS "${GAME_DIR}/../${other}/src/*.cpp")
+            list(APPEND sources ${shared})
+            list(APPEND includes "${GAME_DIR}/../${other}/src")
+        endforeach ()
+    endif ()
+    set(${OUT_SOURCES} ${sources} PARENT_SCOPE)
+    set(${OUT_INCLUDES} ${includes} PARENT_SCOPE)
+endfunction()
+
+# What tools/game_part.py keeps shared between a game's program and a part of it: the toolkit's objects' names
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+foreach (toolkit cps2recomp_toolkit cps2recomp_toolkit_check)
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${toolkit}.objects" CONTENT "$<JOIN:$<TARGET_OBJECTS:${toolkit}>,\n>\n")
+endforeach ()
+
+# A game another's program plays (game.cfg's played_by), with sources of its own, on the same set: a part of that
+# program. The files that take a game's headers and its sources are compiled with its own (work/<id>/gen's, made by
+# build.mk's part-gen), and tools/game_part.py makes them one object whose names are the game's own (ID__name), but for
+# the toolkit's; the translated code is the program's, which has the part's hooks too (tools/recomp.py --other-hooks).
+# --game ID starts it (port/main.cpp)
+function(cps2recomp_game_part GAME PART PART_DIR PART_WORK)
+    cps2recomp_sources("${PART_DIR}" part_sources part_includes)
+    foreach (variant "" "-check")
+        set(target ${GAME}${variant})
+        set(library ${GAME}${variant}_part_${PART})
+        string(REPLACE "-" "_" toolkit "cps2recomp_toolkit${variant}")
+        add_library(${library} OBJECT EXCLUDE_FROM_ALL ${PORT_SOURCES} ${part_sources})
+        cps2recomp_setup(${library})
+        target_include_directories(${library} PRIVATE "${PART_WORK}/gen" "${PART_DIR}" ${part_includes})
+        if (variant STREQUAL "-check")
+            target_compile_definitions(${library} PRIVATE CPS2RECOMP_CHECK)
+        endif ()
+        if (ANDROID)
+            set_target_properties(${library} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+        endif ()
+        set(list "${CMAKE_CURRENT_BINARY_DIR}/${library}.objects")
+        set(object "${CMAKE_CURRENT_BINARY_DIR}/${library}${CMAKE_CXX_OUTPUT_EXTENSION}")
+        file(GENERATE OUTPUT "${list}" CONTENT "$<JOIN:$<TARGET_OBJECTS:${library}>,\n>\n")
+        add_custom_command(OUTPUT "${object}"
+            COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tools/game_part.py" --cxx "${CMAKE_CXX_COMPILER}"
+                    --nm "${CMAKE_NM}" --objcopy "${CMAKE_OBJCOPY}" --readelf=$<$<NOT:$<BOOL:${WIN32}>>:${CMAKE_READELF}>
+                    --id ${PART} --objects "${list}"
+                    --toolkit "${CMAKE_CURRENT_BINARY_DIR}/${toolkit}.objects" --out "${object}"
+            DEPENDS ${library} ${toolkit} $<TARGET_OBJECTS:${library}> "${CMAKE_CURRENT_SOURCE_DIR}/tools/game_part.py"
+            COMMENT "The part ${PART} of ${GAME}'s program" VERBATIM)
+        set_source_files_properties("${object}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+        target_sources(${target} PRIVATE "${object}")
+    endforeach ()
+endfunction()
+
 # A game's program: its own sources (features, routines replaced by hand-written C++) and those of the games it
 # shares sources with, its translated code, the few files that take its headers, and the toolkit
 function(cps2recomp_game GAME GAME_DIR WORK_DIR)
@@ -155,22 +216,8 @@ function(cps2recomp_game GAME GAME_DIR WORK_DIR)
     if (NOT GEN_Z80_SOURCES)
         set(GEN_Z80_SOURCES runtime/no_z80_blocks.cpp)
     endif ()
-    # The game's own sources; without any, nothing is added
-    file(GLOB GAME_SOURCES CONFIGURE_DEPENDS "${GAME_DIR}/src/*.cpp")
-    # ... and those of the games it shares sources with (game.cfg's "sources": another game made from the same program,
-    # whose sources name its places as At(0x...); the game's own family.h, in its folder, says where they are in it)
-    set(GAME_INCLUDES "")
-    file(STRINGS "${GAME_DIR}/game.cfg" GAME_SHARES REGEX "^sources[ \t]*=")
-    if (GAME_SHARES)
-        string(REGEX REPLACE "^sources[ \t]*=[ \t]*" "" GAME_SHARES "${GAME_SHARES}")
-        separate_arguments(GAME_SHARES)
-        foreach (other ${GAME_SHARES})
-            file(GLOB shared CONFIGURE_DEPENDS "${GAME_DIR}/../${other}/src/*.cpp")
-            list(APPEND GAME_SOURCES ${shared})
-            list(APPEND GAME_INCLUDES "${GAME_DIR}/../${other}/src") # (for the game's own sources, which use them)
-            message(STATUS "cps2recomp: ${GAME}: the sources of ${other} too")
-        endforeach ()
-    endif ()
+    # The game's own sources and those of the games it shares sources with; without any, nothing is added
+    cps2recomp_sources("${GAME_DIR}" GAME_SOURCES GAME_INCLUDES)
     if (NOT GAME_SOURCES)
         set(GAME_SOURCES runtime/no_game.cpp)
     endif ()
@@ -198,6 +245,19 @@ function(cps2recomp_game GAME GAME_DIR WORK_DIR)
     foreach (target ${GAME} ${GAME}-check)
         cps2recomp_setup(${target})
         target_include_directories(${target} PRIVATE "${WORK_DIR}/gen" "${GAME_DIR}" ${GAME_INCLUDES})
+    endforeach ()
+    # The games its program plays with sources of their own (game.cfg's played_by): each a part of it
+    file(GLOB cfgs "${GAME_DIR}/../*/game.cfg")
+    foreach (cfg ${cfgs})
+        file(STRINGS "${cfg}" by REGEX "^played_by[ \t]*=")
+        string(REGEX REPLACE "^played_by[ \t]*=[ \t]*" "" by "${by}")
+        get_filename_component(part_dir "${cfg}" DIRECTORY)
+        get_filename_component(part "${part_dir}" NAME)
+        file(GLOB part_own CONFIGURE_DEPENDS "${part_dir}/src/*.cpp")
+        if (by STREQUAL GAME AND part_own)
+            message(STATUS "cps2recomp: ${GAME}: ${part} a part of its program")
+            cps2recomp_game_part(${GAME} ${part} "${part_dir}" "${WORK_DIR}/../${part}")
+        endif ()
     endforeach ()
 endfunction()
 

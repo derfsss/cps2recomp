@@ -168,7 +168,7 @@ namespace {
     }
     std::vector<uint16_t> g_hooked; // by address / 2: the hook's number + 1
     bool g_hooksChecked = false;
-    bool g_innerHooks = false; // a hook is inside a block (another game's place: M68K::innerHooks)
+    bool g_innerHooks = false; // a hook is at another game's place (NativeCode::otherHooks: M68K::innerHooks)
 
     // Translated code only stops by at the hooks the translator knew of
     void CheckHooks() {
@@ -187,7 +187,8 @@ namespace {
                 fprintf(stderr, "the hook %s is at %06X, which is not where a block starts\n", hook.name, hook.address);
                 exit(1);
             }
-            g_innerHooks = g_innerHooks || (known && GetTables().Inside(hook.address));
+            g_innerHooks = g_innerHooks || std::find(kNativeCode.otherHooks, kNativeCode.otherHooks + kNativeCode.otherHookCount,
+                                                     hook.address) != kNativeCode.otherHooks + kNativeCode.otherHookCount;
         }
     }
 } // namespace

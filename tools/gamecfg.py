@@ -66,12 +66,34 @@ def patched(game):
     return sets
 
 
-def versions(game):
-    """The other ports' games the game's program plays (their game.cfg's played_by names it: another revision of its program,
-    whose code the translator looks for in its program), in the order of their ids"""
+def played_by(game):
+    """The other ports' games the game's program plays (their game.cfg's played_by names it), in the order of their ids"""
     games_dir = os.path.join(ROOT, "games")
     return [g for g in sorted(os.listdir(games_dir)) if os.path.exists(os.path.join(games_dir, g, "game.cfg"))
             and read(os.path.join(games_dir, g, "game.cfg")).get("played_by", "") == game]
+
+
+def has_own_sources(game):
+    folder = os.path.join(ROOT, "games", game, "src")
+    return os.path.isdir(folder) and any(name.endswith(".cpp") for name in os.listdir(folder))
+
+
+def versions(game):
+    """The other revisions of its program the game's program plays: those of played_by with no sources of their own (the
+    translator looks for their code in the game's program; each is a set in the game's Region list)"""
+    return [g for g in played_by(game) if not has_own_sources(g)]
+
+
+def parts(game):
+    """The games of played_by with sources of their own, on the game's own set: each one's sources and the files that take
+    its headers are compiled into the game's program too, as a part of their own (CMakeLists.txt's game parts), which
+    --game ID starts; the translated code is the game's, with their hooks too (tools/recomp.py --other-hooks)"""
+    found = [g for g in played_by(game) if has_own_sources(g)]
+    for g in found:
+        if load(g).get("rom_set") != load(game).get("rom_set"):
+            sys.exit("games/%s/game.cfg: played_by = %s, with sources of its own, and another set (%s): the program's "
+                     "translated code is of %s" % (g, game, load(g).get("rom_set"), load(game).get("rom_set")))
+    return found
 
 
 # A version's keys that the program reads for the set played (runtime/game_values.h), and those the game's own values are
@@ -129,7 +151,7 @@ def other_sets(game, with_patched=True):
 # What the collection's launcher is told of each game (launcher/src/description.cpp, GameInfo), in its order
 COLLECTION_KEYS = ["id", "name", "rom_set", "rom_parent", "rom_name", "program", "graphics", "sound_program", "samples", "key", "display",
                    "players", "buttons", "board", "cps_b", "extra_set", "multi", "other_set", "series", "guests",
-                   "mod_of", "genre", "released", "exe", "mod_author", "mod_url", "version_of", "cover", "added"]
+                   "mod_of", "genre", "released", "exe", "mod_author", "mod_url", "version_of", "cover", "added", "played_by"]
 
 
 def quoted(value):
@@ -157,7 +179,9 @@ def main():
             cfg = load(game)
             cfg.setdefault("id", game)
             # (its Region list: the other regions' sets and the other revisions its program plays)
-            rows.append(dict(cfg, exe=game, other_set=other_sets(game, False)))
+            # (a game played by another's program, with sources of its own: its row, under that game's, and that program)
+            exe = cfg.get("played_by") or game
+            rows.append(dict(cfg, exe=exe, other_set=other_sets(game, False)))
             # (its patched sets, each a mod's row with its own settings, played by the game's own program; a version's are in
             # the tile of the game it is a version of, as the version is)
             rows += [dict(one, id=one["rom_set"], exe=game, mod_of=cfg.get("version_of") or game, version_of="", multi="")
@@ -183,6 +207,13 @@ def main():
         lines = ["// Generated from game.cfg by cps2recomp/tools/gamecfg.py", "#pragma once", ""]
         for key, value in cfg.items():
             lines.append('#define GAME_%s "%s"' % (key.upper(), value.replace("\\", "\\\\").replace('"', '\\"')))
+        # (the games compiled into its program as parts of their own, which --game ID starts: each one's main, renamed in
+        # its part, CMakeLists.txt)
+        own_parts = parts(args[2] if len(args) > 2 else os.environ.get("GAME", "vampire_savior"))
+        if own_parts:
+            lines.append("#define GAME_PART_MAINS " + " ".join('extern "C" int %s__cps2recomp_game_main(int, char **);' % g
+                                                               for g in own_parts))
+            lines.append("#define GAME_PARTS {" + ", ".join("{%s, %s__cps2recomp_game_main}" % (quoted(g), g) for g in own_parts) + "}")
         # (the values of the other revisions it plays that are their own: runtime/game_values.h)
         own_values = version_values(args[2] if len(args) > 2 else os.environ.get("GAME", "vampire_savior"))
         if own_values:
@@ -223,6 +254,10 @@ def main():
             os.makedirs(os.path.dirname(args[1]) or ".", exist_ok=True)
             with open(args[1], "w") as f:
                 f.write(content)
+        return
+    if args and args[0] == "--parts":
+        # (the games compiled into its program as parts of their own: CMakeLists.txt, build.mk)
+        print(" ".join(parts(args[1])))
         return
     if args and args[0] == "--versions":
         # (the sets of the other revisions the game plays: their programs are dumped for the translator, program_<set>.bin)
