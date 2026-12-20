@@ -69,7 +69,7 @@ Machine::Machine(const RomSet &roms)
     sources.board = roms.board;
     sources.frame = &frame;
     video = Video(sources);
-    eeprom.eightBit = m_cps1;
+    eeprom.eightBit = m_cps1 && !roms.board.mach215; // (Pang! 3's is wired as 64 words, as a CPS-2's)
     std::copy(std::begin(roms.board.dip), std::end(roms.board.dip), dip);
     if (m_cps1 && !roms.board.qsound) {
         m_classic = std::make_unique<Cps1Sound>(roms.samples.data(), roms.samples.size());
@@ -1018,6 +1018,9 @@ uint16_t Machine::ReadCps1(uint32_t address) {
         const uint32_t product = static_cast<uint32_t>(cpsB[board.multiply[0] / 2]) * cpsB[board.multiply[1] / 2];
         return static_cast<uint16_t>((address & 0x3E) == board.multiply[2] ? product : product >> 16);
     }
+    if (board.mach215 && address == 0x80017A) {
+        return eeprom.DataOut() ? 1 : 0; // (Pang! 3's EEPROM: romset.h's Board::mach215)
+    }
     if (address >= 0x800140 && address < 0x800180) {
         if (HasCps1Counters() && address >= 0x80014E && address <= 0x800152) {
             // The CPS-B-21's raster counters, nine bits each: how far along the line (8 MHz, down from what was written),
@@ -1058,6 +1061,12 @@ void Machine::WriteCps1(uint32_t address, uint16_t value, uint16_t mask) {
                 nativeVideo.BoardPalette(video.DecodePalette());
             }
             m_palettePending = boardTiming; // (... by DMA, in vertical blanking: LineDma)
+        }
+        return;
+    }
+    if (m_roms.board.mach215 && address == 0x80017A) {
+        if (mask & 0x00FF) {
+            eeprom.SetLines(value & 0x80, value & 0x40, value & 0x01); // (select, clock, data in: Board::mach215)
         }
         return;
     }
@@ -1222,7 +1231,7 @@ void Machine::BeginCheck() {
 void Machine::CheckWrite(uint32_t address, unsigned size, uint32_t value) {
     const unsigned bytes = 1u << size;
     for (unsigned i = 0; i < bytes; ++i) {
-        if (m_cps1 && ((address + i) & 0xFFFFFF) == 0xF1C007) {
+        if (m_cps1 && ((address + i) & 0xFFFFFF) == (m_roms.board.mach215 ? 0x80017Bu : 0xF1C007u)) {
             const uint8_t lines = static_cast<uint8_t>(value >> (8 * (bytes - 1 - i)));
             eeprom.SetLines(lines & 0x80, lines & 0x40, lines & 0x01);
         }

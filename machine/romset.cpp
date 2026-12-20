@@ -57,6 +57,9 @@ namespace {
             if (*end == '>') {
                 char *kind;
                 file.lane = static_cast<long long>(strtoull(end + 1, &kind, 16));
+                if (*kind == ',') {
+                    file.laneNext = static_cast<long long>(strtoull(kind + 1, &kind, 16));
+                }
                 file.laneWord = strcmp(kind, ".w") == 0;
             }
             const bool graphics = strncmp(end, "/gfx.", 5) == 0 && end[5] >= '0' && end[5] <= '7' && end[6] == '=';
@@ -407,6 +410,9 @@ RomList ParseRomList(const char *program, const char *graphics, const char *soun
             }
             if (word == "dial") {
                 list.board.dial = true;
+            }
+            if (word == "mach215") {
+                list.board.mach215 = true;
             }
             // (hex register offsets, commas between: Board::multiply and players34)
             auto offsets = [&word](const char *key, uint8_t *to, int count) {
@@ -801,8 +807,24 @@ bool ReadRomSet(const std::string &path, const RomList &list, RomSet &set, std::
         set.patchedCrc = static_cast<uint32_t>(crc32(0, set.program.data(), static_cast<uInt>(set.program.size())));
         set.patchedCrc = static_cast<uint32_t>(crc32(set.patchedCrc, set.window.data(), static_cast<uInt>(set.window.size())));
     }
+    if (list.board.mach215) {
+        // (Pang! 3's: the low byte of each word from 0x80000, data as well as code; MAME's init_pang3)
+        for (size_t at = 0x80000; at + 1 < std::min<size_t>(set.program.size(), 0x100000); at += 2) {
+            const uint8_t src = set.program[at + 1];
+            uint8_t dst = 0;
+            if (src & 0x01) dst ^= 0x04;
+            if (src & 0x02) dst ^= 0x21;
+            if (src & 0x04) dst ^= 0x01;
+            if (~src & 0x08) dst ^= 0x50;
+            if (src & 0x10) dst ^= 0x40;
+            if (src & 0x20) dst ^= 0x06;
+            if (src & 0x40) dst ^= 0x08;
+            if (~src & 0x80) dst ^= 0x88;
+            set.program[at + 1] = dst;
+        }
+    }
     if (list.board.cps1) {
-        set.opcodes = set.program; // (a CPS-1's program is not enciphered)
+        set.opcodes = set.program; // (a CPS-1's program is not enciphered, or is deciphered whole: mach215)
     }
     if (!list.board.cps1 && !listOnly) {
         const size_t words = set.program.size() / 2;
@@ -840,15 +862,24 @@ bool ReadRomSet(const std::string &path, const RomList &list, RomSet &set, std::
             if (!readInto(file, bytes)) {
                 return false;
             }
-            const size_t step = file.laneWord ? 2 : 1, base = list.graphicsBase + static_cast<size_t>(file.lane);
-            const size_t end = base + (bytes.size() / step - 1) * 8 + step;
-            if (!listOnly && set.graphics.size() < end) {
-                set.graphics.resize(end, 0);
-            }
-            for (size_t i = 0; !listOnly && i + step <= bytes.size(); i += step) {
-                for (size_t b = 0; b < step; b++) {
-                    set.graphics[base + i / step * 8 + b] = bytes[i + b];
+            const size_t step = file.laneWord ? 2 : 1;
+            auto place = [&](const uint8_t *from, size_t size, long long lane) {
+                const size_t base = list.graphicsBase + static_cast<size_t>(lane);
+                const size_t end = base + (size / step - 1) * 8 + step;
+                if (!listOnly && set.graphics.size() < end) {
+                    set.graphics.resize(end, 0);
                 }
+                for (size_t i = 0; !listOnly && i + step <= size; i += step) {
+                    for (size_t b = 0; b < step; b++) {
+                        set.graphics[base + i / step * 8 + b] = from[i + b];
+                    }
+                }
+            };
+            if (file.laneNext < 0) {
+                place(bytes.data(), bytes.size(), file.lane);
+            } else {
+                place(bytes.data(), bytes.size() / 2, file.lane);
+                place(bytes.data() + bytes.size() / 2, bytes.size() / 2, file.laneNext);
             }
         }
     }

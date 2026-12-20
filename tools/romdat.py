@@ -42,7 +42,7 @@ def files(text):
             continue
         for part in word.split("+"):
             name, _, crc = part.partition(":")
-            out.append((name, crc.split("/")[0].lower().zfill(8)))
+            out.append((name, re.split(r"[/>]", crc)[0].lower().zfill(8)))  # (">OFFSET.w": where it goes)
     return out
 
 

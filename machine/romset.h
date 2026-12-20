@@ -58,6 +58,10 @@ struct Board {
     // (player 1) and 80005A-5D (player 2), reset by writes to 800041 and 800049: `board = cps1-classic dial`. Buttons
     // 2 and 3 turn a player's dial left and right; the game does not see them as buttons. Machine::DialFrame)
     bool dial = false;
+    // (Pang! 3's B-board: a Mach215 deciphers the low byte of each of the program's words from 0x80000 to 0xFFFFF, and
+    // puts a 93C46 EEPROM of 64 words, the game's settings, at 80017A: data out read at bit 0, written select at bit 7,
+    // clock at bit 6 and data in at bit 0, as MAME's init_pang3 has it: `board = cps1-classic mach215`)
+    bool mach215 = false;
     // Pairs of files the program list starts with, each the even bytes then the odd ones of the same words (MAME's
     // ROM_LOAD16_BYTE: game.cfg's `board = cps1 pairs=N`); the rest of the list whole words as usual
     int programPairs = 0;
@@ -192,8 +196,10 @@ struct RomFile {
     size_t at = 0;
     // (graphics) "name:crc>OFFSET.b" or ">OFFSET.w" (hex): the file goes where MAME's ROM_LOAD64_BYTE or ROM_LOAD64_WORD
     // puts it, its bytes (or pairs of bytes) eight bytes apart from OFFSET: for a set whose files are not in whole groups
-    // (Forgotten Worlds'). A list with one such file has them all so. -1: none.
+    // (Forgotten Worlds'). A list with one such file has them all so. -1: none. ">OFFSET,NEXT.w": the file's second half
+    // goes from NEXT, as MAME's ROM_CONTINUE puts it (Pang! 3's); laneNext -1: none.
     long long lane = -1;
+    long long laneNext = -1;
     bool laneWord = false;
 };
 // The set's files by part, from game.cfg's lists ("name:crc name:crc ...")
