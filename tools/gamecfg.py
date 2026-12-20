@@ -66,10 +66,61 @@ def patched(game):
     return sets
 
 
-def other_sets(game):
-    """other_set as the game's program is told it: the other regions' sets, then the patched ones (RomList::Other)"""
-    lines = [load(game).get("other_set", "")]
-    for one, own in patched(game):
+def versions(game):
+    """The other ports' games the game's program plays (their game.cfg's played_by names it: another revision of its program,
+    whose code the translator looks for in its program), in the order of their ids"""
+    games_dir = os.path.join(ROOT, "games")
+    return [g for g in sorted(os.listdir(games_dir)) if os.path.exists(os.path.join(games_dir, g, "game.cfg"))
+            and read(os.path.join(games_dir, g, "game.cfg")).get("played_by", "") == game]
+
+
+# A version's keys that the program reads for the set played (runtime/game_values.h), and those the game's own values are
+# kept for whatever the version has (what the player reads in the launcher, and its files: other_sets)
+VERSION_VALUE_KEYS = re.compile(r"^(video_writes|video_palette_commit|gfx_map|cpu_clock|dip|cps_b|region_at|online_words|"
+                                r"score_table|score_high|board_free_play|board_option_\d+|cheat_\d+)$")
+VERSION_OWN_KEYS = re.compile(r"^(id|name|title|app_id|rom_name|rom_set|program|graphics|sound_program|samples|key|rom_parent|"
+                              r"board|played_by|version_of|sources|added|cover|side_art_\d+|series|year|genre|description)$")
+
+
+def version_values(game):
+    """The values each version the game plays has of its own: (set, key, value) ("": none), in the order of their ids"""
+    own = load(game)
+    values = []
+    for version in versions(game):
+        cfg = load(version)
+        for key in sorted(set(own) | set(cfg)):
+            if own.get(key, "") == cfg.get(key, "") or VERSION_OWN_KEYS.match(key):
+                continue
+            if not VERSION_VALUE_KEYS.match(key):
+                sys.exit("games/%s/game.cfg: %s differs from %s's, and the program cannot take another revision's %s yet "
+                         "(played_by)" % (version, key, game, key))
+            if key == "region_at" and "region_at" not in own:
+                sys.exit("games/%s/game.cfg: region_at, and %s has none (played_by)" % (version, game))
+            values.append((cfg["rom_set"], key, cfg.get(key, "")))
+    return values
+
+
+def files_of(value):
+    """A list of files by their checksums only (another set with the same files by other names has the same list)"""
+    return sorted(part.split(":")[-1] for part in value.split())
+
+
+def other_sets(game, with_patched=True):
+    """other_set as the game's program is told it: the other regions' sets, the other revisions it plays (versions), then
+    the patched ones (RomList::Other; with_patched False: not those, as the collection's launcher has them, each a row)"""
+    cfg = load(game)
+    lines = [cfg.get("other_set", "")]
+    for version in versions(game):
+        # (as a patched set: its program, and its graphics, sound and samples where they are not the game's)
+        one = load(version)
+        own = [one.get(key, "") if files_of(one.get(key, "")) != files_of(cfg.get(key, "")) else ""
+               for key in ("graphics", "sound_program", "samples")]
+        # (... and its program's pairs, where its board joins other chips than the game's: RomList::Other::pairs)
+        pairs = re.search(r"\bpairs=(\d+)", one.get("board", ""))
+        mine = re.search(r"\bpairs=(\d+)", cfg.get("board", ""))
+        board = [] if (pairs and pairs.group(1)) == (mine and mine.group(1)) else ["pairs=%s" % (pairs.group(1) if pairs else 0)]
+        lines.append(" | ".join([one["rom_set"], one["rom_name"], one["program"], one.get("key", "")] + own + board))
+    for one, own in patched(game) if with_patched else ():
         lines.append(" | ".join([one["rom_set"], one["rom_name"], one["program"], one["key"], own["graphics"], own["sound_program"],
                                  own["samples"]] + ([own["board"]] if own["board"] else [])))
     return " || ".join(line for line in lines if line)
@@ -105,7 +156,8 @@ def main():
         for game in sorted(args[2:], key=order):
             cfg = load(game)
             cfg.setdefault("id", game)
-            rows.append(dict(cfg, exe=game))
+            # (its Region list: the other regions' sets and the other revisions its program plays)
+            rows.append(dict(cfg, exe=game, other_set=other_sets(game, False)))
             # (its patched sets, each a mod's row with its own settings, played by the game's own program; a version's are in
             # the tile of the game it is a version of, as the version is)
             rows += [dict(one, id=one["rom_set"], exe=game, mod_of=cfg.get("version_of") or game, version_of="", multi="")
@@ -131,6 +183,11 @@ def main():
         lines = ["// Generated from game.cfg by cps2recomp/tools/gamecfg.py", "#pragma once", ""]
         for key, value in cfg.items():
             lines.append('#define GAME_%s "%s"' % (key.upper(), value.replace("\\", "\\\\").replace('"', '\\"')))
+        # (the values of the other revisions it plays that are their own: runtime/game_values.h)
+        own_values = version_values(args[2] if len(args) > 2 else os.environ.get("GAME", "vampire_savior"))
+        if own_values:
+            lines.append("#define GAME_VERSION_VALUES {" + ", ".join("{%s, %s, %s}" % tuple(quoted(v) for v in one)
+                                                                    for one in own_values) + "}")
         if patches:
             lines.append("#define GAME_PATCHED_NAMES {" + ", ".join("{%s, %s}" % (quoted(one["rom_set"]), quoted(one["name"]))
                                                                     for one, _ in patches) + "}")
@@ -166,6 +223,13 @@ def main():
             os.makedirs(os.path.dirname(args[1]) or ".", exist_ok=True)
             with open(args[1], "w") as f:
                 f.write(content)
+        return
+    if args and args[0] == "--versions":
+        # (the sets of the other revisions the game plays: their programs are dumped for the translator, program_<set>.bin)
+        print(" ".join(load(g)["rom_set"] for g in versions(args[1])))
+        return
+    if args and args[0] == "--played-by":
+        print(load(args[1]).get("played_by", ""))
         return
     if args and args[0] == "--patched-at":
         # (the instructions the game's patched sets change, for the translator: recomp.py --patches)

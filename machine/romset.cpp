@@ -521,6 +521,9 @@ RomList ParseRomList(const char *program, const char *graphics, const char *soun
                 other.soundProgram = ParseFiles(parts[5].c_str());
                 other.samples = ParseFiles(parts[6].c_str());
                 other.plus = parts.size() == 8 && parts[7] == "cpsplus";
+                if (parts.size() == 8 && parts[7].rfind("pairs=", 0) == 0) {
+                    other.pairs = atoi(parts[7].c_str() + 6);
+                }
             }
             list.others.push_back(std::move(other));
         }
@@ -682,7 +685,8 @@ bool ReadRomSet(const std::string &path, const RomList &list, RomSet &set, std::
 
     // Program: the files hold each 16-bit word low byte first; the set's own, else one of its others' (the first
     // whose files are all there), with its key
-    auto readProgram = [&](const std::vector<RomFile> &program, const std::vector<RomFile> &key, std::string &why) {
+    // (pairs: how many of the program's first files are joined in pairs, the board's pairs=N, or another set's own)
+    auto readProgram = [&](const std::vector<RomFile> &program, const std::vector<RomFile> &key, std::string &why, int pairs) {
         set.program.clear();
         for (size_t n = 0; n < program.size(); n++) {
             // (two joined files: the words' even bytes, then their odd ones, as board's pairs=N has the game's own set's)
@@ -709,7 +713,7 @@ bool ReadRomSet(const std::string &path, const RomList &list, RomSet &set, std::
             if (!readFile(program[n], why)) {
                 return false;
             }
-            if (static_cast<int>(n) < 2 * list.board.programPairs) {
+            if (static_cast<int>(n) < 2 * pairs) {
                 // (a pair: this file's bytes are the words' even ones, the next file's the odd ones)
                 std::vector<uint8_t> odd;
                 if (n + 1 >= program.size() || !ReadFile(folder, program[n + 1], odd, why)) {
@@ -759,7 +763,7 @@ bool ReadRomSet(const std::string &path, const RomList &list, RomSet &set, std::
     const RomList::Other *taken = nullptr;
     const std::vector<RomFile> *graphics = &list.graphics; // (the set read's: its own, or the game's)
     auto take = [&](const RomList::Other &other, std::string &why) {
-        if (!readProgram(other.program, other.key, why)) {
+        if (!readProgram(other.program, other.key, why, other.pairs < 0 ? list.board.programPairs : other.pairs)) {
             return false;
         }
         set.set = other.set;
@@ -773,7 +777,7 @@ bool ReadRomSet(const std::string &path, const RomList &list, RomSet &set, std::
     set.set = list.set;
     std::string ignored;
     // (the one wanted before any: the game's own, or another)
-    const bool own = !wanted.empty() && list.only.empty() && wanted == list.set && readProgram(list.program, list.key, ignored);
+    const bool own = !wanted.empty() && list.only.empty() && wanted == list.set && readProgram(list.program, list.key, ignored, list.board.programPairs);
     const bool other = !wanted.empty() && !own && list.only.empty() && std::any_of(order.begin(), order.end(), [&](const RomList::Other *one) {
         return one->set == wanted && take(*one, ignored);
     });
@@ -791,7 +795,7 @@ bool ReadRomSet(const std::string &path, const RomList &list, RomSet &set, std::
     } else if (own || other) {
         // (read)
     } else if (std::none_of(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(named), [&](const RomList::Other *one) { return take(*one, ignored); })) {
-        if (!readProgram(list.program, list.key, error)) {
+        if (!readProgram(list.program, list.key, error, list.board.programPairs)) {
             if (std::none_of(order.begin(), order.end(), [&](const RomList::Other *other) { return take(*other, ignored); })) {
                 return false; // (what was missing of the set's own)
             }

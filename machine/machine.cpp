@@ -4,6 +4,7 @@
 #include "machine.h"
 
 #include "../runtime/state.h"
+#include "../runtime/native.h"
 
 #include <algorithm>
 #include <map>
@@ -105,6 +106,8 @@ Machine::Machine(const RomSet &roms)
     cpu.opcodes = roms.opcodes.data();
     cpu.romSize = static_cast<uint32_t>(roms.program.size());
     cpu.patched = roms.patched;
+    // (and the set's numbers: for another revision of the program, which of the translated routines it has, and where)
+    UseSet(cpu, roms.set.c_str());
     if (SoundDriver::Knows(roms.soundProgram)) {
         soundDriver = std::make_unique<SoundDriver>(roms.soundProgram, soundRam, [this](uint8_t reg, uint16_t data, uint32_t gap) {
             if (soundSide == SoundSide::Check) {

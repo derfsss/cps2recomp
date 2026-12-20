@@ -289,6 +289,35 @@ A file that HBMAME's zip has packed into another one is listed with where it is 
 the eight files woven into a `.gfx`, from 0) or `NAME:CRC/snd=FILE=CRC` (a `.snd`, its bytes swapped in pairs). The set then plays
 from either layout; `games/sfa3/patched/sfa3up.cfg` has both.
 
+## Other revisions played by one program
+
+Another revision of a game (an earlier release, another region's whose code was changed) can be played by the game's
+own program, with no second game compiled. Its `game.cfg` says which game's program plays it:
+
+```
+played_by = ghouls
+```
+
+It is then not a game of the collection's own: it is a set in that game's Region list, and its program is not built.
+The game's build reads the revision's program too (`--dump-program`, `work/<id>/program_<set>.bin`) and gives it to the
+translator (`tools/recomp.py --other-programs`), which takes one of two ways:
+
+- Where few of the translated instructions differ (no more than a tenth), they are its `patched_at`, worked out by the
+  translator: the interpreter does each block from there, as for a patched set.
+- Where the code has moved, each translated routine is looked for in the revision's program at one distance from the
+  game's own, with the same instructions. A routine found is written again with the revision's numbers in a table
+  (`K(n)`, `kNumbers<n>`), and the run loop's tables are moved by each routine's distance when that set is played
+  (`UseSet`). The rest of the revision's code is the interpreter's.
+
+The game's own set runs as before: its translated code and its hashes are the same. The revision's values of the keys the
+program reads for the set played (where its instructions that write the video's registers are, `gfx_map`, `cpu_clock`,
+its board options and cheats: `runtime/game_values.h`) are written in the game's header, `GAME_VERSION_VALUES`;
+`tools/gamecfg.py` stops with a key it cannot take from another revision yet. To check one:
+
+- `--cpu interp` on the revision's set gives the same `--hash-log` as the revision's own build did (the translated runs
+  differ, as each build's blocks count the cycles where they end).
+- `--cpu native` and `--cpu blocks` give the same `--hash-log`, and `make check-blocks ARGS="--rom-set <set>"` passes.
+
 ## A CPS-1 game
 
 The CPS-2 grew out of the CPS-1, and the toolkit runs CPS-1 games with QSound (the "CPS-1.5": Cadillacs and Dinosaurs,

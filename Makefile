@@ -21,7 +21,9 @@
 #   make smoke      start what make example built (tools/ci_smoke.sh)
 #   make check      the audit, the copy of recomp-common, and the smoke test
 
-GAMES := $(notdir $(patsubst %/game.cfg,%,$(wildcard games/*/game.cfg)))
+# (a game another's program plays, its game.cfg's played_by, has no program of its own)
+GAMES := $(filter-out $(notdir $(patsubst %/game.cfg,%,$(shell grep -l '^played_by' games/*/game.cfg))),\
+           $(notdir $(patsubst %/game.cfg,%,$(wildcard games/*/game.cfg))))
 
 ifdef GAME
 

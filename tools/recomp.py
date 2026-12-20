@@ -236,49 +236,73 @@ def directly(insn, mem, nxt):
                 "c.pc = 0x%Xu;" % nxt, "c.MoveToSR(0x%04X);" % value, "c.cycles += 16 + c.busWait;"]
     return None
 
-def emit_routine(out, head, members, blocks, mem, hooks=(), watches=(), sound_bus=False, patches=()):
+def emit_routine(out, head, members, blocks, mem, hooks=(), watches=(), sound_bus=False, patches=(), moved=False, version=None,
+                 inner_hooks=()):
+    """moved: the game has a set whose code is this moved (the routine finds its block by ENTRY). version: (program,
+    delta, decode) of such a set that has this routine `delta` on: the same routine written with that set's numbers,
+    everything else decided by the translated program's instructions (for the comparison that makes K(n))"""
+    vmem, delta, vdecode = version if version else (mem, 0, None)
+
+    def own(insn):
+        """The instruction the set has where the translated program has insn"""
+        return vdecode(insn.addr + delta) if version else insn
+
+    def A(addr):
+        return addr + delta
+
     def label(addr):
         return "L_%06X" % addr
 
     def inside(addr):
         return addr in blocks and blocks[addr].routine == head
 
-    def go(addr):
-        """Control to the block at addr"""
+    def go(addr, there=None):
+        """Control to the block at addr (the translated program's; there: the set's)"""
+        there = A(addr) if there is None else there
         if inside(addr):
-            return "GOTO(%s, 0x%Xu);" % (label(addr), addr)
-        return "LEAVE(0x%Xu);" % addr
+            return "GOTO(%s, 0x%Xu);" % (label(addr), there)
+        return "LEAVE(0x%Xu);" % there
 
     out.append("void fn_%06X(M68K &c) {" % head)
-    out.append("    switch (c.pc) {")
+    out.append("    switch (%s) {" % ("ENTRY(c)" if moved else "c.pc"))
     for addr in members:
         out.append("    case 0x%X: goto %s;" % (addr, label(addr)))
-    out.append("    default: cps2recomp::native::NotHere(c, 0x%Xu);" % head)
+    if moved:
+        out.append("    default: NOT_HERE(0x%Xu);" % head)
+    else:
+        out.append("    default: cps2recomp::native::NotHere(c, 0x%Xu);" % head)
     out.append("    }")
     for index, addr in enumerate(members):
         block = blocks[addr]
-        out.append("    BLOCK(%s, 0x%Xu)" % (label(addr), addr))
+        out.append("    BLOCK(%s, 0x%Xu)" % (label(addr), A(addr)))
         if addr in hooks:
-            out.append("    HOOK(0x%Xu)" % addr)
+            out.append("    HOOK(0x%Xu)" % A(addr))
         # (the board's bus waits, when the machine counts them: one a word of each instruction, as the interpreter's
         # fetches have them, and a word more where a one-word instruction goes elsewhere, as the 68000 then fetches
         # two words there (M68K::RefillWait); added up over the instructions that run on, and charged before one that
         # may go elsewhere, and at the block's end; the instructions left to the interpreter count their own)
         fetched = 0
-        wanted = liveness(block, patches)
+        wanted = liveness(block, set(patches) | set(inner_hooks))
         ended = False
         for n, insn in enumerate(block.insns):
             nxt = insn.addr + insn.length
+            mine = own(insn)
             words = " ".join("%04X" % ((mem[a] << 8) | mem[a + 1]) for a in range(insn.addr, nxt, 2))
             out.append("    // %06X: %-22s %s" % (insn.addr, insn.text, words))
             if insn.addr in patches:
                 if fetched:
                     out.append("    c.cycles += c.busWait * %du;" % fetched)
                     fetched = 0
-                out.append("    PATCHED(0x%Xu)" % insn.addr)
+                out.append("    PATCHED(0x%Xu)" % A(insn.addr))
+            if insn.addr in inner_hooks and insn.addr != addr:
+                # (another game's hook inside the block: the state is whole here, as at a patched instruction)
+                if fetched:
+                    out.append("    c.cycles += c.busWait * %du;" % fetched)
+                    fetched = 0
+                out.append("    INNER_HOOK(0x%Xu)" % A(insn.addr))
             if insn.addr in watches and not insn.interp:
                 out.append("    WATCH(0x%Xu)" % insn.addr)  # (one the interpreter does tells it itself)
-            lines = [] if insn.interp else insn.emit(wanted[n])
+            lines = [] if insn.interp else mine.emit(wanted[n])
             if sound_bus and any(re.search(r"\b[RW](8|16|32)\(c,", line) for line in lines):
                 # (the QSound's shared memory and a CPS-2's object RAM answer by when they are asked: the time the
                 # instruction starts at, as the interpreter has it, M68K::accessAt)
@@ -286,7 +310,7 @@ def emit_routine(out, head, members, blocks, mem, hooks=(), watches=(), sound_bu
                     out.append("    c.cycles += c.busWait * %du;" % fetched)
                     fetched = 0
                 out.append("    c.accessAt = c.cycles;")
-            if not (insn.interp and not directly(insn, mem, nxt)):
+            if not (insn.interp and not directly(mine, vmem, A(nxt))):
                 jumps = insn.flow in ("branch", "call", "jump", "calli", "return")
                 fetched += insn.length // 2 + (1 if jumps and insn.length == 2 else 0)
             if fetched and (insn.flow != "next" or insn.interp):
@@ -294,18 +318,18 @@ def emit_routine(out, head, members, blocks, mem, hooks=(), watches=(), sound_bu
                 fetched = 0
             if insn.interp:
                 # (the block ends here either way, as it does for the interpreter)
-                direct = directly(insn, mem, nxt)
+                direct = directly(mine, vmem, A(nxt))
                 if direct:
                     out.extend("    " + line for line in direct)
                     if insn.length == 2:  # (a trap or rte: the refetch where it goes, as the interpreter has it, M68K::RefillWait)
                         out.append("    c.cycles += c.busWait;")
                 else:
-                    out.append("    c.Interpret(0x%Xu);" % insn.addr)
+                    out.append("    c.Interpret(0x%Xu);" % A(insn.addr))
                 if insn.flow in ("stop", "end"):
                     out.append("    return;")
                     ended = True
                 else:
-                    out.append("    if (c.pc != 0x%Xu) {" % nxt)
+                    out.append("    if (c.pc != 0x%Xu) {" % A(nxt))
                     out.append("        return;")
                     out.append("    }")
                 continue
@@ -314,7 +338,7 @@ def emit_routine(out, head, members, blocks, mem, hooks=(), watches=(), sound_bu
                 out.append("        c.cycles += %d;" % insn.taken)
                 if insn.length == 2:
                     out.append("        c.cycles += c.busWait;")
-                out.append("        %s" % go(insn.target))
+                out.append("        %s" % go(insn.target, mine.target))
                 out.append("    }")
                 out.append("    c.cycles += %d;" % insn.not_taken)
                 continue
@@ -327,7 +351,7 @@ def emit_routine(out, head, members, blocks, mem, hooks=(), watches=(), sound_bu
                 out.append("        Set16(c.d[%d], count);" % r)
                 out.append("        if (count != 0xFFFF) {")
                 out.append("            c.cycles += 10;")
-                out.append("            %s" % go(insn.target))
+                out.append("            %s" % go(insn.target, mine.target))
                 out.append("        }")
                 # (the count run out: the 68000 reads a word more, its prefetch again, 14(3/0): a wait more)
                 out.append("        c.cycles += 14 + c.busWait;")
@@ -337,16 +361,16 @@ def emit_routine(out, head, members, blocks, mem, hooks=(), watches=(), sound_bu
             for line in lines:
                 out.append("        " + line)
             if insn.flow == "branch":
-                out.append("        %s" % go(insn.target))
+                out.append("        %s" % go(insn.target, mine.target))
                 ended = True
             elif insn.flow == "call":
                 target = blocks.get(insn.target)
                 if target is None:
-                    out.append("        LEAVE(0x%Xu);" % insn.target)
+                    out.append("        LEAVE(0x%Xu);" % mine.target)
                 elif inside(nxt):
-                    out.append("        CALL(fn_%06X, 0x%Xu, %s, 0x%Xu);" % (target.routine, insn.target, label(nxt), nxt))
+                    out.append("        CALL(fn_%06X, 0x%Xu, %s, 0x%Xu);" % (target.routine, mine.target, label(nxt), A(nxt)))
                 else:
-                    out.append("        CALL_AWAY(fn_%06X, 0x%Xu);" % (target.routine, insn.target))
+                    out.append("        CALL_AWAY(fn_%06X, 0x%Xu);" % (target.routine, mine.target))
                 ended = True
             elif insn.flow in ("jump", "calli", "return"):
                 out.append("        LEAVE(to);")
@@ -358,11 +382,75 @@ def emit_routine(out, head, members, blocks, mem, hooks=(), watches=(), sound_bu
             nxt = block.end
             following = members[index + 1] if index + 1 < len(members) else None
             if nxt == following and inside(nxt):
-                out.append("    FALL(0x%Xu);" % nxt)
+                out.append("    FALL(0x%Xu);" % A(nxt))
             else:
                 out.append("    %s" % go(nxt))
     out.append("}")
     out.append("")
+
+
+
+# A number in a line of C++ written for an instruction (not one inside a name: R16, fn_001234, L_001234)
+NUMBER = re.compile(r"(?<![\w.])(?:0x[0-9A-Fa-f]+|\d+)u?(?![\w.])")
+
+
+def number_value(token):
+    token = token.rstrip("u")
+    return int(token, 16) if token.lower().startswith("0x") else int(token)
+
+
+def find_moved(mem, other, routines, blocks):
+    """Where another set has each translated routine: {head: delta} for those it has whole, `delta` on (the same
+    instructions, but for the numbers in them), with no two of them on the same place of its program"""
+    by_word = {}
+    for p in range(0, len(other) - 1, 2):
+        by_word.setdefault(other[p:p + 2], []).append(p)
+    decoded = {}
+
+    def vdecode(a):
+        if a not in decoded:
+            decoded[a] = m68k.decode(other, a)
+        return decoded[a]
+
+    taken = bytearray(len(other) + 16)
+    found = {}
+    last = 0
+    for head, members in routines:
+        insns = [i for b in members for i in blocks[b].insns]
+        if any(i.text == "?" for i in insns):
+            continue
+        words = [(i.addr, mem[i.addr:i.addr + 2]) for i in insns]
+        tried = sorted(by_word.get(mem[head:head + 2], ()), key=lambda p: abs(p - head - last))
+        for p in tried:
+            d = p - head
+            if any(other[a + d:a + d + 2] != w for a, w in words):
+                continue
+            if any(a + d < 0 or a + d + i.length > len(other) or taken[a + d] for a, i in ((i.addr, i) for i in insns)):
+                continue
+            ok = True
+            for b in members:
+                for i in blocks[b].insns:
+                    v = vdecode(i.addr + d)
+                    if (v.length != i.length or v.flow != i.flow or v.interp != i.interp
+                            or other[i.addr + d:i.addr + d + i.length] != mem[i.addr:i.addr + i.length] and i.interp
+                            and not directly(i, mem, i.addr + i.length)):
+                        ok = False
+                    elif i.target is not None and i.target in blocks and blocks[i.target].routine == head \
+                            and v.target != i.target + d:
+                        ok = False
+                    if not ok:
+                        break
+                if not ok:
+                    break
+            if not ok:
+                continue
+            found[head] = d
+            last = d
+            for i in insns:
+                for x in range(i.length):
+                    taken[i.addr + d + x] = 1
+            break
+    return found, vdecode
 
 
 def main():
@@ -387,6 +475,16 @@ def main():
     ap.add_argument("--patches", default=None,
                     help="instructions another set of the game has changed (game.cfg's patched_at): with that set, the interpreter "
                          "does the block from there on; no block is started there (files of them, as --watches)")
+    ap.add_argument("--other-programs", nargs="*", default=[],
+                    help="the programs of the game's other sets (game.cfg's other_set), as --program is: each translated "
+                         "instruction whose bytes differ in one of them is patched, as with --patches; a set with most of them "
+                         "changed is looked for the translated routines moved instead")
+    ap.add_argument("--print-hooks", action="store_true",
+                    help="print the places the sources hook (with --hook-sources and --places) and stop")
+    ap.add_argument("--other-hooks", default=None,
+                    help="the places another game this program plays hooks (its --print-hooks; files, as --watches): a hook is "
+                         "looked for there, where a block starts, or inside the block (INNER_HOOK), with no block started "
+                         "there, so that this game's own blocks are as they were")
     ap.add_argument("--places", default=None,
                     help="for sources shared with another game: the list of where the places they name as At(0x...) are in "
                          "this one (a game's family.h: {0x..., 0x...} pairs)")
@@ -447,6 +545,15 @@ def main():
         if path and os.path.exists(path):
             hooks |= {int(line, 16) for line in open(path).read().split()}
     hooks = sorted(hooks - {0})  # (0: a place the game does not have, lift.h's kNoPlace)
+    if args.print_hooks:
+        # (for the program of another game that plays this one too: its --other-hooks)
+        print("".join("%06X\n" % h for h in hooks), end="")
+        return
+    other_hooks = set()
+    for path in path_list(args.other_hooks):
+        if path and os.path.exists(path):
+            other_hooks |= {int(line, 16) for line in open(path).read().split()}
+    other_hooks -= set(hooks) | {0}
     watches = set()
     for path in path_list(args.watches):
         if path and os.path.exists(path):
@@ -475,16 +582,85 @@ def main():
             with open(args.guess, "w") as f:
                 f.write(key + "\n" + "".join("%06X\n" % g for g in guessed))
         insns, starts, calls = discover(mem, entries + guessed, limit, not args.no_tables)
+    # (another set's program: what it has changed among the translated instructions; with that set, the interpreter does
+    # those, as with a patched set's. Unless most of them are changed: then its code is taken as this moved, below)
+    same_place, moved_sets = [], []
+    for path in args.other_programs:
+        if path:
+            other = open(path, "rb").read()
+            name = os.path.basename(path)
+            set_name = name[len("program_"):-len(".bin")] if name.startswith("program_") and name.endswith(".bin") else name
+            changed = {a for a, i in insns.items() if other[a:a + i.length] != mem[a:a + i.length]}
+            if len(changed) <= len(insns) // 10:
+                print("recomp: %s changes %d of the translated instructions" % (name, len(changed)))
+                patches |= changed
+                same_place.append(set_name)
+            else:
+                moved_sets.append((set_name, other))
     blocks = make_blocks(insns, starts)
     for address in sorted(patches):
         # (a patched set's changed instruction has to be one of the translation's, or the old one would run unseen)
         if address not in insns and any(b.addr <= address < b.end for b in blocks.values()):
             sys.exit("recomp: patched_at %06X is inside an instruction, not at its start" % address)
+    # (another game's hooks: where a block starts a hook as any; inside a block one looked for only when that game is played)
+    inner_hooks = {h for h in other_hooks if h in insns and h not in blocks}
+    hooks = sorted(set(hooks) | {h for h in other_hooks if h in blocks})
     # Routines start at the reset entry and at call targets; then at whatever else nothing took in
     first = [reset] + sorted(calls - {reset})
     routines = make_routines(blocks, first, [e for e in entries + guessed if e not in calls] + sorted(starts))
     leftover = [b.addr for b in blocks.values() if b.routine is None]
     assert not leftover, leftover[:8]
+
+    # The sets whose code is this moved: which routines each has whole, and where
+    moved = []
+    for set_name, other in moved_sets:
+        found, vdecode = find_moved(mem, other, routines, blocks)
+        moved.append((set_name, other, found, vdecode))
+    knumbers = {}  # (the translated program's number, each moved set's) -> n of K(n)
+    kvalues = []
+
+    def routine_lines(head, members):
+        lines = []
+        emit_routine(lines, head, members, blocks, mem, set(hooks), watches, args.sound_bus, patches, bool(moved), None, inner_hooks)
+        mine = [(n, vd, found[head]) for n, (set_name, other, found, vd) in enumerate(moved) if head in found]
+        if not mine:
+            return lines
+        theirs = {}
+        for n, vd, d in mine:
+            them = []
+            emit_routine(them, head, members, blocks, mem, set(hooks), watches, args.sound_bus, patches, True, (moved[n][1], d, vd),
+                         inner_hooks)
+            theirs[n] = them
+        # (each set's lines are the translated program's but for numbers, or the set does not have the routine after all)
+        for n in list(theirs):
+            them = theirs[n]
+            if len(them) != len(lines) or any(NUMBER.sub("#", a) != NUMBER.sub("#", b) for a, b in zip(lines, them)
+                                              if not a.lstrip().startswith("//")):
+                del moved[n][2][head]
+                del theirs[n]
+        out = []
+        for index, line in enumerate(lines):
+            if line.lstrip().startswith("//") or line.lstrip().startswith("case ") or not theirs:
+                out.append(line)
+                continue
+            tokens = NUMBER.findall(line)
+            others = {n: NUMBER.findall(them[index]) for n, them in theirs.items()}
+            parts = NUMBER.split(line)
+            text = parts[0]
+            for t, token in enumerate(tokens):
+                values = tuple(number_value(others[n][t]) if n in others else None for n in range(len(moved)))
+                own_value = number_value(token)
+                if all(v is None or v == own_value for v in values):
+                    text += token
+                else:
+                    key = (own_value, values)
+                    if key not in knumbers:
+                        knumbers[key] = len(kvalues)
+                        kvalues.append(key)
+                    text += "K(%d)" % knumbers[key]
+                text += parts[t + 1]
+            out.append(text)
+        return out
 
     os.makedirs(args.out, exist_ok=True)
     written = set()
@@ -502,7 +678,7 @@ def main():
     files = []
     current = list(header)
     for head, members in routines:
-        emit_routine(current, head, members, blocks, mem, set(hooks), watches, args.sound_bus, patches)
+        current += routine_lines(head, members)
         if len(current) > FILE_LINES:
             files.append(current)
             current = list(header)
@@ -522,10 +698,36 @@ def main():
     table += ["};", "", "static const NativeRange kRanges[] = {"]
     for addr in sorted(blocks):
         table.append("    {0x%X, 0x%X}," % (addr, blocks[addr].end))
-    table += ["};", "", "static const uint32_t kHooks[] = {" + "".join("0x%X, " % h for h in hooks) + "0};", "",
-              "const NativeCode kNativeCode = {kEntries, sizeof(kEntries) / sizeof(kEntries[0]), kRanges,",
-              "                                sizeof(kRanges) / sizeof(kRanges[0]), kHooks, %d};" % len(hooks), "",
-              "} // namespace cps2recomp"]
+    table += ["};", "", "static const uint32_t kHooks[] = {" + "".join("0x%X, " % h for h in sorted(set(hooks) | inner_hooks)) + "0};", ""]
+    if moved or same_place:
+        # the numbers of K(n): the translated program's, and each moved set's (its own where it has the routine)
+        def numbers(name, which):
+            row = ["static const uint32_t %s[] = {" % name]
+            values = [own if which is None or v[which] is None else v[which] for own, v in kvalues] or [0]
+            for at in range(0, len(values), 8):
+                row.append("    " + " ".join("0x%Xu," % v for v in values[at:at + 8]))
+            return row + ["};", ""]
+        table += numbers("kNumbers", None)
+        sets = []
+        for n, (set_name, other, found, vd) in enumerate(moved):
+            table += numbers("kNumbers%d" % n, n)
+            table += ["static const NativeShift kShifts%d[] = {" % n]
+            table += ["    {0x%X, %d}," % (head, d) for head, d in sorted(found.items())] + ["};", ""]
+            sets.append('    {"%s", kNumbers%d, kShifts%d, %d},' % (set_name, n, n, len(found)))
+            shared = sum(len(blocks[b].insns) for h, m in routines if h in found for b in m)
+            print("recomp: %s has the translated code moved: %d of %d routines, %d of %d instructions (%d%%); %d numbers its own"
+                  % (set_name, len(found), len(routines), shared, len(insns), 100 * shared // max(1, len(insns)),
+                     sum(1 for own, v in kvalues if v[n] is not None and v[n] != own)))
+        for set_name in same_place:
+            sets.append('    {"%s", kNumbers, nullptr, 0},' % set_name)
+        table += ["static const NativeSet kSets[] = {"] + sets + ["};", ""]
+        table += ["const NativeCode kNativeCode = {kEntries, sizeof(kEntries) / sizeof(kEntries[0]), kRanges,",
+                  "                                sizeof(kRanges) / sizeof(kRanges[0]), kHooks, %d, nullptr," % len(set(hooks) | inner_hooks),
+                  "                                kNumbers, kSets, %d};" % len(sets), ""]
+    else:
+        table += ["const NativeCode kNativeCode = {kEntries, sizeof(kEntries) / sizeof(kEntries[0]), kRanges,",
+                  "                                sizeof(kRanges) / sizeof(kRanges[0]), kHooks, %d};" % len(set(hooks) | inner_hooks), ""]
+    table += ["} // namespace cps2recomp"]
     write("native_table.cpp", "\n".join(table) + "\n")
 
     for name in os.listdir(args.out):

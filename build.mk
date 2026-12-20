@@ -58,6 +58,10 @@ EXTRA_SET := $(shell $(CFG) extra_set $(GAME))
 HOOK_SOURCES := games/$(GAME)/src$(foreach g,$(SHARES),:games/$(g)/src)
 
 PROGRAM := $(WORK)/program.bin
+# The other revisions of the game its program plays (their game.cfg's played_by): their programs, for the translator,
+# which looks for its routines in them (tools/recomp.py --other-programs)
+VERSION_SETS := $(shell $(CFG) --versions $(GAME))
+VERSION_PROGRAMS := $(patsubst %,$(WORK)/program_%.bin,$(VERSION_SETS))
 # The entries files: the addresses the game's code was seen to reach by computed jumps (68000; .z80: the sound
 # program's). The repository's lists (TRACKED) are added to this tree's (ENTRIES, where runs note what they reach)
 # before each translation, and explore and record add this tree's back to the repository's, so that what they find
@@ -111,7 +115,8 @@ gen:
 		python3 $(CR)/tools/recomp.py --program $(PROGRAM) --entries $(ENTRIES) --out $(GEN) \
 			--limit $(shell $(CFG) code_end $(GAME)) --list $(WORK)/program.lst \
 			--guess $(WORK)/guessed.txt --data $(PROGRAM).data --sound-bus \
-			--hook-sources "$(HOOK_SOURCES)" --places games/$(GAME)/family.h --hooks $(GEN)/graft_data_hooks.txt:$(GEN)/region_hooks.txt:$(GEN)/video_hooks.txt --watches $(GEN)/video_watches.txt --patches $(GEN)/patches.txt; \
+			--hook-sources "$(HOOK_SOURCES)" --places games/$(GAME)/family.h --hooks $(GEN)/graft_data_hooks.txt:$(GEN)/region_hooks.txt:$(GEN)/video_hooks.txt --watches $(GEN)/video_watches.txt --patches $(GEN)/patches.txt \
+			$(if $(VERSION_SETS),--other-programs $(wildcard $(VERSION_PROGRAMS))); \
 	fi
 	@if [ -f $(PROGRAM).z80 ]; then \
 		python3 $(CR)/tools/recompz80.py --program $(PROGRAM).z80 --entries $(ENTRIES).z80 --out $(GEN) \
@@ -127,6 +132,10 @@ port: gen configure
 	@sh $(CR)/tools/shaders_beside.sh $(B)
 	@if [ -z "$(NO_ROM)" ] && { [ ! -f $(PROGRAM).z80 ] || { [ -n "$(EXTRA_SET)" ] && [ ! -f $(PROGRAM).extra ]; }; }; then \
 		$(PORT) --rom "$(ROM)" --dump-program $(PROGRAM) && $(MAKE) --no-print-directory port; fi
+	@# (the other revisions' programs, by the game's program, which plays them: translated again with them)
+	@if [ -z "$(NO_ROM)" ] && [ -n "$(VERSION_SETS)" ] && ! ls $(VERSION_PROGRAMS) > /dev/null 2>&1; then \
+		for set in $(VERSION_SETS); do $(PORT) --rom "$(ROM)" --rom-set $$set --dump-program $(WORK)/program_$$set.bin || exit 1; done; \
+		$(MAKE) --no-print-directory port; fi
 
 run: port
 	$(PORT) $(RUN_ARGS) $(ARGS)

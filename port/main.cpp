@@ -27,6 +27,7 @@
 #include "gpu_picture.h"
 #include "../runtime/spare.h"
 #include "../runtime/guest.h"
+#include "../runtime/game_values.h"
 #include "port.h"
 #include "controls.h"
 #include "state_file.h"
@@ -64,6 +65,46 @@
 #endif
 
 using namespace cps2recomp;
+
+// game.cfg's values for the set played (runtime/game_values.h): another revision's own, GAME_VERSION_VALUES
+namespace cps2recomp {
+namespace {
+    std::string g_valuesOf;
+#ifdef GAME_VERSION_VALUES
+    struct VersionValue {
+        const char *set, *key, *value;
+    };
+    const VersionValue kVersionValues[] = GAME_VERSION_VALUES;
+#endif
+} // namespace
+
+void SetGameValues(const std::string &set) {
+    g_valuesOf = set;
+}
+
+const char *GameValue(const char *key, const char *own) {
+#ifdef GAME_VERSION_VALUES
+    for (const VersionValue &one : kVersionValues) {
+        if (g_valuesOf == one.set && strcmp(key, one.key) == 0) {
+            return one.value;
+        }
+    }
+#endif
+    return own;
+}
+
+bool HasGameValues(const std::string &set) {
+#ifdef GAME_VERSION_VALUES
+    for (const VersionValue &one : kVersionValues) {
+        if (set == one.set) {
+            return true;
+        }
+    }
+#endif
+    (void)set;
+    return false;
+}
+} // namespace cps2recomp
 
 // The last folder separator in a path: '/' anywhere, '\\' too on Windows (the launcher's paths there, or a file picked
 // by hand, can be written with it); npos if none
@@ -313,44 +354,78 @@ namespace {
 
 // Reads game.cfg's board options (none: no Board page); false, with what is wrong, if one cannot be read
 bool ReadBoardOptions(std::string &error) {
-    static const char *const kTexts[] = {
+    // (the set played's own, when it is another revision with its own: runtime/game_values.h)
+    static const char *const kOwn[] = {
 #ifdef GAME_BOARD_OPTION_1
         GAME_BOARD_OPTION_1,
+#else
+        "",
 #endif
 #ifdef GAME_BOARD_OPTION_2
         GAME_BOARD_OPTION_2,
+#else
+        "",
 #endif
 #ifdef GAME_BOARD_OPTION_3
         GAME_BOARD_OPTION_3,
+#else
+        "",
 #endif
 #ifdef GAME_BOARD_OPTION_4
         GAME_BOARD_OPTION_4,
+#else
+        "",
 #endif
 #ifdef GAME_BOARD_OPTION_5
         GAME_BOARD_OPTION_5,
+#else
+        "",
 #endif
 #ifdef GAME_BOARD_OPTION_6
         GAME_BOARD_OPTION_6,
+#else
+        "",
 #endif
 #ifdef GAME_BOARD_OPTION_7
         GAME_BOARD_OPTION_7,
+#else
+        "",
 #endif
 #ifdef GAME_BOARD_OPTION_8
         GAME_BOARD_OPTION_8,
+#else
+        "",
 #endif
 #ifdef GAME_BOARD_OPTION_9
         GAME_BOARD_OPTION_9,
+#else
+        "",
 #endif
 #ifdef GAME_BOARD_OPTION_10
         GAME_BOARD_OPTION_10,
+#else
+        "",
 #endif
 #ifdef GAME_BOARD_OPTION_11
         GAME_BOARD_OPTION_11,
+#else
+        "",
 #endif
 #ifdef GAME_BOARD_OPTION_12
         GAME_BOARD_OPTION_12,
+#else
+        "",
 #endif
-        nullptr};
+    };
+    std::vector<const char *> texts;
+    for (size_t n = 0; n < std::size(kOwn); n++) {
+        const std::string key = "board_option_" + std::to_string(n + 1);
+        if (const char *text = GameValue(key.c_str(), kOwn[n]); *text) {
+            texts.push_back(text);
+        }
+    }
+    texts.push_back(nullptr);
+    const char *const *kTexts = texts.data();
     g_boardOptions.clear();
     for (const char *const *text = kTexts; *text; text++) {
         BoardOption &option = g_boardOptions.emplace_back();
@@ -393,9 +468,12 @@ namespace {
     bool ReadBoardFreePlay(std::string &error) {
         g_boardFreePlay.reset();
         SetBoardKeepsFreePlay(false);
-#ifdef GAME_BOARD_FREE_PLAY
+#ifndef GAME_BOARD_FREE_PLAY
+#define GAME_BOARD_FREE_PLAY ""
+#endif
+        if (*GameValue("board_free_play", GAME_BOARD_FREE_PLAY)) {
         std::vector<std::string> fields;
-        const std::string line = GAME_BOARD_FREE_PLAY;
+        const std::string line = GameValue("board_free_play", GAME_BOARD_FREE_PLAY);
         for (size_t at = 0; at <= line.size();) {
             const size_t bar = std::min(line.find('|', at), line.size());
             fields.push_back(Trimmed(line.substr(at, bar - at)));
@@ -466,9 +544,7 @@ namespace {
         fp.off = static_cast<uint8_t>(off);
         g_boardFreePlay = fp;
         SetBoardKeepsFreePlay(true);
-#else
-        (void)error;
-#endif
+        }
         return true;
     }
 
@@ -663,56 +739,98 @@ namespace {
 
 // Reads game.cfg's cheats (none: no Cheats page); false, with what is wrong, if one cannot be read
 bool ReadCheats(std::string &error) {
-    static const char *const kTexts[] = {
+    // (the set played's own, when it is another revision with its own: runtime/game_values.h)
+    static const char *const kOwn[] = {
 #ifdef GAME_CHEAT_1
         GAME_CHEAT_1,
+#else
+        "",
 #endif
 #ifdef GAME_CHEAT_2
         GAME_CHEAT_2,
+#else
+        "",
 #endif
 #ifdef GAME_CHEAT_3
         GAME_CHEAT_3,
+#else
+        "",
 #endif
 #ifdef GAME_CHEAT_4
         GAME_CHEAT_4,
+#else
+        "",
 #endif
 #ifdef GAME_CHEAT_5
         GAME_CHEAT_5,
+#else
+        "",
 #endif
 #ifdef GAME_CHEAT_6
         GAME_CHEAT_6,
+#else
+        "",
 #endif
 #ifdef GAME_CHEAT_7
         GAME_CHEAT_7,
+#else
+        "",
 #endif
 #ifdef GAME_CHEAT_8
         GAME_CHEAT_8,
+#else
+        "",
 #endif
 #ifdef GAME_CHEAT_9
         GAME_CHEAT_9,
+#else
+        "",
 #endif
 #ifdef GAME_CHEAT_10
         GAME_CHEAT_10,
+#else
+        "",
 #endif
 #ifdef GAME_CHEAT_11
         GAME_CHEAT_11,
+#else
+        "",
 #endif
 #ifdef GAME_CHEAT_12
         GAME_CHEAT_12,
+#else
+        "",
 #endif
 #ifdef GAME_CHEAT_13
         GAME_CHEAT_13,
+#else
+        "",
 #endif
 #ifdef GAME_CHEAT_14
         GAME_CHEAT_14,
+#else
+        "",
 #endif
 #ifdef GAME_CHEAT_15
         GAME_CHEAT_15,
+#else
+        "",
 #endif
 #ifdef GAME_CHEAT_16
         GAME_CHEAT_16,
+#else
+        "",
 #endif
-        nullptr};
+    };
+    std::vector<const char *> texts;
+    for (size_t n = 0; n < std::size(kOwn); n++) {
+        const std::string key = "cheat_" + std::to_string(n + 1);
+        if (const char *text = GameValue(key.c_str(), kOwn[n]); *text) {
+            texts.push_back(text);
+        }
+    }
+    texts.push_back(nullptr);
+    const char *const *kTexts = texts.data();
     g_cheats.clear();
     for (const char *const *text = kTexts; *text; text++) {
         Cheat &cheat = g_cheats.emplace_back();
@@ -1394,27 +1512,37 @@ bool Port::Init(std::string &error) {
 #ifndef GAME_GFX_MAP
 #define GAME_GFX_MAP ""
 #endif
-    RomList list = ParseRomList(GAME_PROGRAM, GAME_GRAPHICS, GAME_SOUND_PROGRAM, GAME_SAMPLES, GAME_KEY, GAME_ROM_SET, GAME_ROM_PARENT,
-                                GAME_BOARD, GAME_CPS_B, GAME_OTHER_SET);
-    if (!ParseGfxMap(GAME_GFX_MAP, list.board)) {
+#ifndef GAME_CPU_CLOCK
+#define GAME_CPU_CLOCK ""
+#endif
+#ifndef GAME_DIP
+#define GAME_DIP ""
+#endif
+    // (another revision the program plays has some values of its own, runtime/game_values.h: the set asked for's, or the
+    // one found when none is; a second pass when the one found is such a revision)
+    SetGameValues(opt.romSet);
+    RomList list;
+    for (int pass = 0;; pass++) {
+    list = ParseRomList(GAME_PROGRAM, GAME_GRAPHICS, GAME_SOUND_PROGRAM, GAME_SAMPLES, GAME_KEY, GAME_ROM_SET, GAME_ROM_PARENT,
+                        GAME_BOARD, GameValue("cps_b", GAME_CPS_B), GAME_OTHER_SET);
+    if (!ParseGfxMap(GameValue("gfx_map", GAME_GFX_MAP), list.board)) {
         error = "game.cfg's gfx_map cannot be read";
         return false;
     }
-#ifdef GAME_CPU_CLOCK
-    char* clockEnd = nullptr;
-    list.board.cpuClock = static_cast<int>(strtol(GAME_CPU_CLOCK, &clockEnd, 10));
-    if (!*GAME_CPU_CLOCK || *clockEnd || (list.board.cpuClock != 10 && list.board.cpuClock != 12)) {
-        error = "game.cfg's cpu_clock is 10 or 12 (MHz)";
-        return false;
+    if (const char *clock = GameValue("cpu_clock", GAME_CPU_CLOCK); *clock) {
+        char* clockEnd = nullptr;
+        list.board.cpuClock = static_cast<int>(strtol(clock, &clockEnd, 10));
+        if (*clockEnd || (list.board.cpuClock != 10 && list.board.cpuClock != 12)) {
+            error = "game.cfg's cpu_clock is 10 or 12 (MHz)";
+            return false;
+        }
     }
-#endif
     if (opt.cpuClock) { // (--cpu-clock: another board's 68000, for comparing with a model of the board that has it)
         list.board.cpuClock = opt.cpuClock;
     }
-#ifdef GAME_DIP
-    {
+    if (const char *dip = GameValue("dip", GAME_DIP); *dip) {
         unsigned a, b, c;
-        if (sscanf(GAME_DIP, "%x %x %x", &a, &b, &c) != 3 || a > 0xFF || b > 0xFF || c > 0xFF) {
+        if (sscanf(dip, "%x %x %x", &a, &b, &c) != 3 || a > 0xFF || b > 0xFF || c > 0xFF) {
             error = "game.cfg's dip is three hex bytes (banks A, B and C)";
             return false;
         }
@@ -1422,7 +1550,6 @@ bool Port::Init(std::string &error) {
         list.board.dip[1] = static_cast<uint8_t>(b);
         list.board.dip[2] = static_cast<uint8_t>(c);
     }
-#endif
     if (opt.patchedSet == "none") {
         std::erase_if(list.others, [](const RomList::Other &other) { return other.patched; });
     } else {
@@ -1430,6 +1557,12 @@ bool Port::Init(std::string &error) {
     }
     if (!LoadRomSet(opt.romPath, list, roms, error, opt.romSet)) {
         return false;
+    }
+    if (pass == 0 && opt.romSet.empty() && roms.set != GAME_ROM_SET && HasGameValues(roms.set)) {
+        SetGameValues(roms.set);
+        continue;
+    }
+    break;
     }
     for (const std::string &name : roms.differing) {
         fprintf(stderr, "%s: %s is not the file this port is made from (another checksum): the picture or sound may be wrong\n",
@@ -1543,7 +1676,9 @@ bool Port::Init(std::string &error) {
         TheGame().graphics(roms.graphics.data(), roms.graphics.size());
     }
 #ifdef GAME_REGION_AT
-    RegisterRegion(static_cast<uint32_t>(strtoul(GAME_REGION_AT, nullptr, 16)));
+    if (*GameValue("region_at", GAME_REGION_AT)) {
+        RegisterRegion(static_cast<uint32_t>(strtoul(GameValue("region_at", GAME_REGION_AT), nullptr, 16)));
+    }
 #endif
     machine->cpu.pointerFrom = PointerLoads(machine->cpu.extraLow, machine->cpu.extraHigh);
     machine->cpu.keepHistory = getenv("CPS2RECOMP_PC_HISTORY") != nullptr;
@@ -1750,7 +1885,7 @@ bool Port::Init(std::string &error) {
 #ifndef GAME_SCORE_HIGH
 #define GAME_SCORE_HIGH ""
 #endif
-    if (!scores.Declare(GAME_SCORE_TABLE, GAME_SCORE_HIGH)) {
+    if (!scores.Declare(GameValue("score_table", GAME_SCORE_TABLE), GameValue("score_high", GAME_SCORE_HIGH))) {
         fprintf(stderr, "game.cfg: score_table cannot be read\n");
     }
     if (scores.Any() && !PlayerFolder().empty()) {

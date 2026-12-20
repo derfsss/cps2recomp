@@ -257,6 +257,20 @@ public:
     // interpreter ran, printed when it meets something that is not an instruction)
     // The program is a patched set's (RomSet::patched): translated code leaves the instructions it changed to the interpreter
     bool patched = false;
+    // The numbers of the translated code that another set of the game has otherwise (tools/recomp.py's K(n)):
+    // the played set's. And for a set whose code is the translated code moved (runtime/recomp.cpp, UseSet), by address / 2
+    // in that set's program, the address in the translated program of the block that starts there (kNotTranslated: none)
+    const uint32_t *k = nullptr;
+    bool moved = false;
+    // A hook of the game's is inside a block of the translated code (another game made from the program has it there:
+    // tools/recomp.py --other-hooks): translated code and the interpreter look for it there too (INNER_HOOK)
+    bool innerHooks = false;
+    const uint32_t *mainOf = nullptr;
+    uint32_t mainOfCount = 0;
+    static constexpr uint32_t kNotTranslated = 0xFFFFFFFF;
+    uint32_t ToMain(uint32_t address) const {
+        return (address & 1) || address / 2 >= mainOfCount ? kNotTranslated : mainOf[address / 2];
+    }
     bool keepHistory = false;
     uint32_t history[64] = {};
     unsigned historyAt = 0;

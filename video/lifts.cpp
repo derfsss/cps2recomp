@@ -17,6 +17,7 @@
 #include "../runtime/lift.h"
 #include "../runtime/guest.h"
 #include "game_info.h"
+#include "../runtime/game_values.h"
 
 #include <zlib.h>
 
@@ -280,8 +281,9 @@ void RegisterGuestVideoLifts(const std::string &id, const char *writes, const ui
 }
 
 void RegisterVideoLifts() {
-    if (*GAME_VIDEO_PALETTE_COMMIT) {
-        if (const uint32_t at = AddPaletteCommit(GAME_VIDEO_PALETTE_COMMIT)) {
+    // (the set played's: another revision has them where its program has them, runtime/game_values.h)
+    if (const char *commit = GameValue("video_palette_commit", GAME_VIDEO_PALETTE_COMMIT); *commit) {
+        if (const uint32_t at = AddPaletteCommit(commit)) {
             // (its two moves to the registers watched as well, for when the rewrite stands aside and the game's own code
             // runs it: the board's timing with no feature that needs rewrites; build.mk gives the translator them too)
             char moves[32];
@@ -289,7 +291,7 @@ void RegisterVideoLifts() {
             AddWrites("video_palette_commit", moves, g_moves, OpcodeWord, [](uint32_t a) { AddWatch(a, "VideoWrite", VideoWrite); });
         }
     }
-    AddWrites("game.cfg's video_writes", GAME_VIDEO_WRITES, g_moves, OpcodeWord,
+    AddWrites("game.cfg's video_writes", GameValue("video_writes", GAME_VIDEO_WRITES), g_moves, OpcodeWord,
               [](uint32_t at) { AddWatch(at, "VideoWrite", VideoWrite); });
 }
 

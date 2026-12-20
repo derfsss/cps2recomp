@@ -15,6 +15,7 @@ games=""
 mkdir -p "$B"
 for cfg in games/*/game.cfg; do
     id=$(basename "$(dirname "$cfg")")
+    grep -q '^played_by' "$cfg" && continue # (another game's program plays it: in that game's Region list)
     games="$games${games:+;}$id"
     from=build/$id/$id
     [ -n "${NO_GAME_CODE:-}" ] && from=build/$id-nocode/$id

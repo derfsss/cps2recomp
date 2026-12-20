@@ -17,6 +17,7 @@
 #include "netplay.h"
 
 #include "game_info.h"
+#include "../runtime/game_values.h"
 #include "../fight/battle.h"
 #include "../fight/session.h"
 #include "../recomp-common/i18n.h"
@@ -225,7 +226,7 @@ namespace {
     // cipher's other view)
     std::vector<uint32_t> OnlineWords() {
         std::vector<uint32_t> words;
-        for (const char *at = GAME_ONLINE_WORDS; *at;) {
+        for (const char *at = cps2recomp::GameValue("online_words", GAME_ONLINE_WORDS); *at;) {
             char *end;
             const unsigned long word = strtoul(at, &end, 16);
             if (end == at) {

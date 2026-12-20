@@ -225,6 +225,9 @@ struct RomList {
         bool patched = false;
         std::vector<RomFile> soundProgram, samples;
         bool plus = false; // (... and its board is CPS+, the game's own a CPS-2)
+        // (... or "pairs=N": its program's first files joined in pairs, as the board's pairs=N, for another revision with
+        // chips of its own; -1: the board's)
+        int pairs = -1;
     };
     std::vector<Other> others;
     // Where the first graphics file sits in the graphics space (a list that starts "@800000": boards with
