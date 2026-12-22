@@ -101,7 +101,7 @@ def parts(game):
 VERSION_VALUE_KEYS = re.compile(r"^(video_writes|video_palette_commit|gfx_map|cpu_clock|dip|cps_b|region_at|online_words|"
                                 r"score_table|score_high|board_free_play|board_option_\d+|cheat_\d+)$")
 VERSION_OWN_KEYS = re.compile(r"^(id|name|title|app_id|rom_name|rom_set|program|graphics|sound_program|samples|key|rom_parent|"
-                              r"board|played_by|version_of|sources|added|cover|side_art_\d+|series|year|genre|description)$")
+                              r"board|played_by|version_of|sources|added|cover|logo|side_art_\d+|series|year|genre|description)$")
 
 
 def version_values(game):
@@ -167,7 +167,7 @@ def other_sets(game, with_patched=True):
 # What the collection's launcher is told of each game (launcher/src/description.cpp, GameInfo), in its order
 COLLECTION_KEYS = ["id", "name", "rom_set", "rom_parent", "rom_name", "program", "graphics", "sound_program", "samples", "key", "display",
                    "players", "buttons", "board", "cps_b", "extra_set", "multi", "other_set", "series", "guests",
-                   "mod_of", "genre", "released", "exe", "mod_author", "mod_url", "version_of", "cover", "added", "played_by"]
+                   "mod_of", "genre", "released", "exe", "mod_author", "mod_url", "version_of", "cover", "added", "played_by", "logo"]
 
 
 def quoted(value):

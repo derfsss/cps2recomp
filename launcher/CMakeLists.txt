@@ -62,6 +62,10 @@ if(COLLECTION)
         message(FATAL_ERROR "the table of games was not written")
     endif()
     target_include_directories(launcher PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/collection")
+    # (the table's fingerprint marks the saved ROM checks: a new table, with other games or versions, checks the sets again)
+    file(SHA1 ${GAMES_HEADER} GAMES_STAMP)
+    string(SUBSTRING ${GAMES_STAMP} 0 12 GAMES_STAMP)
+    target_compile_definitions(launcher PRIVATE LAUNCHER_GAMES_STAMP="${GAMES_STAMP}")
 endif()
 
 target_compile_definitions(launcher PRIVATE

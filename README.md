@@ -266,8 +266,8 @@ Linux, the Steam Deck and Windows can play each other.
 - **A custom soundtrack**: your own music files in place of the board's music ([how](docs/SOUNDTRACK.md)).
 - **Multi game**: play several games one after another, such as an endless battle through every stage of each
   ([more](docs/MODES.md#multi-game)).
-- **A launcher in the in-game menu's look**: your games as a grid of their last screens, title screens or covers
-  (the games' arcade flyers, downloaded for you, or your own), Play and the few things set
+- **A launcher in the in-game menu's look**: your games as a grid of their last screens, title screens, covers
+  (the games' arcade flyers, downloaded for you, or your own) or logos, Play and the few things set
   before a game starts; LB/RB through its tabs. **Updates** in the launcher, and a **portable mode** that keeps
   everything on a drive you carry ([the launcher](docs/LAUNCHER.md)).
 

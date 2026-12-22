@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Tommy McLeroy. Part of recomp-common: https://github.com/tmcleroy/recomp-common
+// Modified for cps2recomp, 2026-12-22: a libretro thumbnail that is a link to another file followed.
 #pragma once
 // Covers: a tall picture (2:3) for each game's tile in the Library, with Filter & Sort > Pictures > Cover
 // ([games] pictures=cover). None is shipped: a cover is the player's own PNG, put in the covers folder and named after
@@ -42,6 +43,8 @@ using JpegToPng = std::function<bool(const std::filesystem::path& from, const st
 // Downloads a cover from `url` as the PNG `to` (blocks: for another thread): a PNG kept as it is, a JPEG (some are, even
 // named .png) made one by `to_png`. `error` says why, when it is not Got: NotFound for that cover alone (not there, not
 // a PNG or JPEG, or a JPEG with no `to_png`), Failed when no answer came.
-Downloaded download_cover(const std::string& url, const std::filesystem::path& to, std::string& error, const JpegToPng& to_png = nullptr);
+// A link (a few bytes naming another picture beside it, as the libretro thumbnails have) is followed, once.
+Downloaded download_cover(const std::string& url, const std::filesystem::path& to, std::string& error, const JpegToPng& to_png = nullptr,
+                          bool followed = false);
 
 }  // namespace launcher

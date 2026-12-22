@@ -87,6 +87,9 @@ struct GameInfo {
     // The game whose program plays it (game.cfg's played_by, for a game with sources of its own: a part of that program,
     // which --game ID starts; "": its own program)
     const char* played_by;
+    // Its logo for the Library (game.cfg's logo: its file name in libretro's MAME logos, Collection::logos_url; "": none;
+    // launcher::CollectionGame::logo_name)
+    const char* logo;
 };
 #ifdef LAUNCHER_COLLECTION
 const GameInfo* game_of_set(const char* set);
@@ -764,6 +767,7 @@ const launcher::Collection& launcher::describe_collection() {
             c.games.back().mod_url = *game.mod_url ? game.mod_url : nullptr;
             c.games.back().version_of = *game.version_of ? game.version_of : nullptr;
             c.games.back().cover_name = *game.cover ? game.cover : nullptr;
+            c.games.back().logo_name = *game.logo ? game.logo : nullptr;
             c.games.back().added = *game.added ? game.added : nullptr;
         }
         // (the Library's links, above its filters: the community's and the source's)
@@ -787,6 +791,8 @@ const launcher::Collection& launcher::describe_collection() {
         // thumbnails, by its game.cfg's cover; none is shipped)
         c.covers_url = "https://raw.githubusercontent.com/libretro-thumbnails/MAME/master/Named_Boxarts/";
         c.covers_from = "the libretro project's arcade flyers";
+        // (logos, Filter & Sort > Pictures > Logo: each game's, from the same thumbnails, by its game.cfg's logo)
+        c.logos_url = "https://raw.githubusercontent.com/libretro-thumbnails/MAME/master/Named_Logos/";
 #ifndef __ANDROID__
         c.title_picture = "side-art/title.png"; // (made by Make side art, below: the Library's pictures may be the titles)
 #endif
