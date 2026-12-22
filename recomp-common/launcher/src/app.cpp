@@ -195,6 +195,10 @@ std::string read_file(const std::string& kept) {
     if (!path.is_relative()) {
         return kept;
     }
+#ifdef __amigaos4__
+    // (joined as a string, and not made normal: lexically_normal leaves out the volume's name there, folders.h)
+    return recomp::ProgramSubfolder(recomp::InstallFolder(base_path()), kept.c_str()).u8string();
+#endif
     return (recomp::InstallFolder(base_path()) / path).lexically_normal().u8string();
 }
 
@@ -232,6 +236,9 @@ std::string kept_file(const std::string& path) {
 // The folder beside the launcher that is looked in for the games' files (and the folders in it), for a game whose file
 // is not found: a collection's sets carried with it ("roms", as in the download's folder)
 std::filesystem::path roms_beside() {
+#ifdef __amigaos4__
+    return recomp::ProgramSubfolder(recomp::InstallFolder(base_path()), "roms"); // ("Work:" / "roms" is "Work:/roms" there)
+#endif
     return recomp::InstallFolder(base_path()) / "roms";
 }
 

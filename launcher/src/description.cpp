@@ -418,7 +418,11 @@ const romcheck::Report& roms_report(const std::filesystem::path& folder) {
 // which is what a release has, and what costs nothing to look for. Only when no zip is named for it does the folder's
 // report say which one is its, and that reads every zip there.
 std::vector<std::filesystem::path> rom_set_beside(const GameInfo& game, const std::filesystem::path& install_folder) {
+#ifdef __amigaos4__
+    const std::filesystem::path folder = recomp::ProgramSubfolder(install_folder, "roms"); // ("Work:" / "roms" is the folder above)
+#else
     const std::filesystem::path folder = install_folder / "roms";
+#endif
     std::vector<std::filesystem::path> list;
     std::error_code error;
     for (const std::filesystem::path& one : rom_set_candidates(game, folder)) {

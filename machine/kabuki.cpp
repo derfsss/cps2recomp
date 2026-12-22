@@ -363,9 +363,38 @@ static int Score(const uint8_t *rom, const KabukiKey &key) {
     return bad * 100000 - good; // (fewest faults; then, of those, the least code: nonsense runs on)
 }
 
+// The keys of the games this port plays, as the search finds them from their sound ROMs (the facts MAME publishes too).
+// Tried first: the search takes seconds on a PC and minutes on a slower computer (an AmigaOS 4 machine), for each set.
+static const KabukiKey kKnownKeys[] = {
+    {0x76543210, 0x24601357, 0x4343, 0x43}, // Cadillacs and Dinosaurs
+    {0x01234567, 0x54163072, 0x5151, 0x51}, // Warriors of Fate
+    {0x67452103, 0x75316024, 0x2222, 0x22}, // The Punisher
+    {0x54321076, 0x65432107, 0x3131, 0x19}, // Saturday Night Slam Masters, Muscle Bomber Duo
+};
+
+// Whether a key deciphers every known byte of a form of the start as it is
+static bool FitsStart(const uint8_t *rom, const Start &start, const KabukiKey &key) {
+    for (const Known &k : start.known) {
+        const uint16_t select = k.opcode ? static_cast<uint16_t>(k.address + key.address) : static_cast<uint16_t>((k.address ^ 0x1FC0) + key.address + 1);
+        if (KabukiDecipher(rom[k.address], key, select) != k.plain) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool FindKabukiKey(const uint8_t *rom, size_t size, KabukiKey &key) {
     if (size < 0x8000) {
         return false;
+    }
+    // A known key that deciphers the start and reads as a program with no fault is the one
+    for (const KabukiKey &known : kKnownKeys) {
+        for (const Start &start : Starts()) {
+            if (FitsStart(rom, start, known) && Score(rom, known) < 100000) {
+                key = known;
+                return true;
+            }
+        }
     }
     for (const Start &start : Starts()) {
         std::vector<KabukiKey> found;

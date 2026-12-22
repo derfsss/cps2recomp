@@ -3,8 +3,9 @@
 //
 // Kabuki: the Z80 with a cipher built in, on Capcom's CPS-1 boards with QSound (Cadillacs and Dinosaurs and the
 // like). The first 0x8000 bytes of the sound ROM are enciphered; a byte read as an opcode is deciphered one way,
-// any other read another way, both by its address. No set of these games' ROMs carries the key, and none is in this
-// repository: FindKabukiKey works it out from the player's own ROM, from how Capcom's sound program starts.
+// any other read another way, both by its address. No set of these games' ROMs carries the key: FindKabukiKey tries
+// the keys of the games this port plays (kabuki.cpp), then works it out from the player's own ROM, from how Capcom's
+// sound program starts.
 //
 // How a byte is deciphered (the facts as MAME's kabuki.cpp publishes them, BSD-3-Clause, Nicola Salmoria): from the
 // byte's address a 16-bit select is made (opcode: address + addressKey; data: (address ^ 0x1FC0) + addressKey + 1);
@@ -34,7 +35,7 @@ void KabukiDecode(const uint8_t *rom, size_t size, const KabukiKey &key, uint8_t
 // to CFFF to say it is there, and a jump on), and its interrupt routine, at 0038, starts by turning interrupts off
 // and taking the other registers. As for every Kabuki key there is, each swap key's nibbles are 0-7 in some order:
 // the search splits the cipher in its two halves (the low byte of the select and the high) and meets in the middle,
-// in about a second. False if no key, or more than one, fits.
+// in seconds (minutes on a slow computer), when no known key fits. False if no key, or more than one, fits.
 bool FindKabukiKey(const uint8_t *rom, size_t size, KabukiKey &key);
 
 } // namespace cps2recomp
