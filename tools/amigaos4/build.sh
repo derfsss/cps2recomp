@@ -28,6 +28,7 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$SRC:/src" -w /src "$IMAGE" sh -c "
     -DRECOMP_ARCHIVE_RAR=OFF > /dev/null
   ninja -C build/amigaos4/$GAME $GAME
   ppc-amigaos-strip -o build/amigaos4/$GAME/$GAME.stripped build/amigaos4/$GAME/$GAME
-  chown -R $(id -u):$(id -g) build/amigaos4
+  # (only this game's folder: going through every game's on a shared folder takes minutes)
+  chown -R $(id -u):$(id -g) build/amigaos4/$GAME
 "
 ls -l "build/amigaos4/$GAME/$GAME.stripped"
