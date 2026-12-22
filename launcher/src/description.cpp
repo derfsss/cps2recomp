@@ -288,6 +288,33 @@ launcher::FileCheck check_rom_set(const GameInfo& game, const std::string& path)
     return check;
 }
 
+// Whether a folder has any file a set's own could be (not an archive: those are sets of their own, looked for by
+// name elsewhere). Each folder is listed once a start: a collection asks this for each of its dozens of games, and a
+// "rom" folder full of zips, listed and checked for each, took minutes on a slow disk.
+bool has_loose_files(const std::filesystem::path& folder) {
+    static std::mutex mutex;
+    static std::map<std::string, bool> listed;
+    const std::string key = folder.u8string();
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        const auto it = listed.find(key);
+        if (it != listed.end()) {
+            return it->second;
+        }
+    }
+    bool loose = false;
+    std::error_code error;
+    for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(folder, error)) {
+        if (!recomp::HasArchiveEnding(entry.path().filename().u8string()) && entry.is_regular_file(error)) {
+            loose = true;
+            break;
+        }
+    }
+    std::lock_guard<std::mutex> lock(mutex);
+    listed[key] = loose;
+    return loose;
+}
+
 // A set in a "rom" folder beside the launcher or above it (a build inside the source tree finds the tree's
 // own, from the build folder or from the app bundle): rom/<id>/, or rom/ itself
 std::string rom_set_nearby(const GameInfo& game, const std::filesystem::path& program_folder) {
@@ -295,7 +322,7 @@ std::string rom_set_nearby(const GameInfo& game, const std::filesystem::path& pr
     std::error_code error;
     for (int up = 0; up < 8 && !folder.empty(); up++, folder = folder.parent_path()) {
         for (const std::filesystem::path& rom : {folder / "rom" / game.id, folder / "rom"}) {
-            if (std::filesystem::is_directory(rom, error) && check_rom_set(game, rom.u8string()).usable()) {
+            if (std::filesystem::is_directory(rom, error) && has_loose_files(rom) && check_rom_set(game, rom.u8string()).usable()) {
                 return rom.u8string();
             }
         }

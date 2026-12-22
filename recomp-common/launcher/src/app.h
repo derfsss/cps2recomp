@@ -791,6 +791,25 @@ private:
     std::vector<FoundBeside> beside_found_;  // (under mutex_)
     bool beside_ready_ = false;              // (under mutex_)
 
+    // Near the program, looked in for the games that have no usable file (Description::find_nearby), on a thread
+    struct NearbyJob {
+        size_t which = 0;
+        const launcher::Description* about = nullptr;
+        std::string name;
+    };
+    void look_nearby(std::vector<NearbyJob> jobs);
+    std::thread nearby_;
+    std::vector<NearbyJob> nearby_queue_;                       // (under mutex_) what it has still to look for
+    std::vector<std::pair<size_t, std::string>> nearby_found_;  // (under mutex_) what it found, for frame()
+    std::atomic<bool> nearby_running_{false};                   // (set and cleared under mutex_)
+    std::atomic<int> nearby_done_{0}, nearby_total_{0};
+
+    // What the library shows of the work behind it: the games' checks (this many started, this many done, since none
+    // was going on) and their programs asked for their settings
+    std::atomic<int> checks_started_{0}, checks_done_{0};
+    std::atomic<int> features_done_{0}, features_total_{0};
+    std::atomic<int> beside_done_{0}, beside_total_{0};
+
     char feature_search_[128] = {};  // what the Features page is narrowed to ("": all of them)
     bool focus_search_ = false;      // Ctrl+F (or Cmd+F): into the search box
     std::vector<std::string> menu_choices_open_;  // the features whose choices for the game's menu are shown

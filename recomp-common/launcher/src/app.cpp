@@ -45,6 +45,7 @@
 #include "countries.h"
 #include "covers.h"
 #include "flags.h"
+#include "start_log.h"
 #include "startup.h"
 #include "steam.h"
 #include "ui.h"
@@ -993,8 +994,15 @@ App::App(SDL_Window* window, const std::function<void(const std::string&)>& wait
         ui::set_menu_look(true);
         ui::apply_style(ui::scale());
     }
-    // (what the start is doing, on the loading screen: none for pictures)
+    // The start's own log (start_log.h): launcher.log beside the games' logs, each step with how long it took
+#ifdef __amigaos4__
+    launcher::start_log().open(recomp::ProgramSubfolder(base_path(), "logs"));
+#else
+    launcher::start_log().open(folder_ / "logs");
+#endif
+    // (what the start is doing, on the loading screen, and in the log: none on screen for pictures)
     const auto doing = [&waiting](const std::string& what) {
+        launcher::start_log().step(what);
         if (waiting) {
             waiting(what);
         }
@@ -1137,7 +1145,12 @@ App::App(SDL_Window* window, const std::function<void(const std::string&)>& wait
                 // Interactive: open the window right away and probe uncached binaries in the background.
                 features_loading_ = true;
                 features_save_pending_ = true;
+                features_done_ = 0;
+                features_total_ = static_cast<int>(jobs.size());
+                launcher::start_log().note("settings: asking " + std::to_string(jobs.size()) + " game programs for their settings (--list-features), " +
+                                           std::to_string(workers) + " at once");
                 features_thread_ = std::thread([this, jobs = std::move(jobs), workers] {
+                    const auto all_since = std::chrono::steady_clock::now();
                     std::atomic<size_t> next{0};
                     std::vector<std::thread> pool;
                     pool.reserve(workers);
@@ -1151,11 +1164,15 @@ App::App(SDL_Window* window, const std::function<void(const std::string&)>& wait
                                 if (idx >= jobs.size()) {
                                     break;
                                 }
+                                const auto since = std::chrono::steady_clock::now();
                                 std::string out = GameProcess::output_of(jobs[idx].program, {"--list-features"});
+                                launcher::start_log().note("settings: " + jobs[idx].program.filename().u8string() + " (" +
+                                                           launcher::StartLog::took(since) + (out.empty() ? ", no answer)" : ")"));
                                 {
                                     std::lock_guard<std::mutex> lock(mutex_);
                                     features_ready_.push_back({jobs[idx].slots, jobs[idx].program, std::move(out)});
                                 }
+                                features_done_++;
                                 wake();
                             }
                         });
@@ -1163,6 +1180,7 @@ App::App(SDL_Window* window, const std::function<void(const std::string&)>& wait
                     for (std::thread& t : pool) {
                         t.join();
                     }
+                    launcher::start_log().note("settings: all read (" + launcher::StartLog::took(all_since) + ")");
                     features_loading_ = false;
                     wake();
                 });
@@ -1170,9 +1188,12 @@ App::App(SDL_Window* window, const std::function<void(const std::string&)>& wait
         }
     }
     start_checks_ = static_cast<int>(std::clamp(std::thread::hardware_concurrency(), 2u, 8u));
+    launcher::start_log().step("Setting up the games (" + std::to_string(slots_.size()) + ")");
     for (size_t which = 0; which < slots_.size(); which++) {
         Slot& one = *slots_[which];
-        doing(TrFormat("Setting up the games ({} of {})", {std::to_string(which + 1), std::to_string(slots_.size())}));
+        if (waiting) {  // (on screen with its count; the log has the step once)
+            waiting(TrFormat("Setting up the games ({} of {})", {std::to_string(which + 1), std::to_string(slots_.size())}));
+        }
         one.settings.load();
         // A collection's game that had a launcher of its own: where its file was and its Display switches, from
         // that launcher's launcher.ini (in the game's folder, which the collection keeps using)
@@ -1268,6 +1289,8 @@ App::App(SDL_Window* window, const std::function<void(const std::string&)>& wait
         messages_->load();  // (a test's messages: read for pictures too)
     }
 #endif
+    launcher::start_log().end_step();
+    launcher::start_log().note("the window shows the games; what follows goes on behind it");
 }
 
 App::~App() {
@@ -1288,6 +1311,9 @@ App::~App() {
     start_free_.notify_all();
     if (features_thread_.joinable()) {
         features_thread_.join();
+    }
+    if (nearby_.joinable()) {
+        nearby_.join();
     }
     for (auto& one : slots_) {
         if (one->checker.joinable()) {
@@ -1336,14 +1362,14 @@ bool App::busy() const {
 #endif
     // (not a game that is running: the launcher behind it draws only when something happens, as when idle, so it takes
     // nothing from the game; the game's end wakes it, game_process.cpp)
-    return finding_ || beside_running_ || features_loading_;
+    return finding_ || beside_running_ || features_loading_ || nearby_running_;
 }
 
 bool App::ready_for_keys() const {
     if (!collection_) {
         return !busy() && !any_running();
     }
-    return !finding_ && !beside_running_ && !features_loading_ &&
+    return !finding_ && !beside_running_ && !features_loading_ && !nearby_running_ &&
            std::none_of(slots_.begin(), slots_.end(), [](const auto& one) { return one->checking.load(); });
 }
 
@@ -2243,6 +2269,7 @@ void App::use_game_file(size_t which, const std::string& path, bool starting, co
         return;
     }
     one.checking = true;
+    checks_started_++;  // (the count the library shows: Checking games (done of started))
     const std::string cache_key = rom_cache_key(one);
     one.checker = std::thread([this, &one, path, starting, cache_key] {
         // (the launcher's start: every game's set checked behind the window, a few at once, while games appear as they finish)
@@ -2250,12 +2277,16 @@ void App::use_game_file(size_t which, const std::string& path, bool starting, co
             std::unique_lock<std::mutex> lock(start_gate_);
             start_free_.wait(lock, [this] { return start_checks_ > 0 || stopping_; });
             if (stopping_) {
+                checks_done_++;
                 one.checking = false;
                 return;
             }
             start_checks_--;
         }
+        const auto since = std::chrono::steady_clock::now();
         FileCheck result = one.about->check(path);
+        launcher::start_log().note("check: " + one.name + ": " + path + " (" + launcher::StartLog::took(since) +
+                                   (result.usable() ? ")" : ", not usable)"));
         if (starting) {
             {
                 std::lock_guard<std::mutex> lock(start_gate_);
@@ -2268,6 +2299,7 @@ void App::use_game_file(size_t which, const std::string& path, bool starting, co
             one.file = result;
             rom_cache_pending_.push_back({cache_key, path, result});
         }
+        checks_done_++;
         one.checking = false;
         wake();
     });
@@ -2387,6 +2419,62 @@ void App::find_in(const std::string& path) {
     });
 }
 
+// Games that have no usable file: what each game's description says may be near the program (Description::find_nearby),
+// looked for on a thread of its own, one game after another; frame() takes what it found and checks it as a chosen
+// file is. More games asked for while it runs are added to what it has still to do.
+void App::look_nearby(std::vector<NearbyJob> jobs) {
+    bool start = false;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!nearby_running_) {
+            start = true;
+            nearby_running_ = true;
+            nearby_done_ = 0;
+            nearby_total_ = 0;
+        }
+        nearby_total_ += static_cast<int>(jobs.size());
+        nearby_queue_.insert(nearby_queue_.end(), jobs.begin(), jobs.end());
+    }
+    if (!start) {
+        return;  // (the thread that runs takes them: it reads the list under the lock until it is empty)
+    }
+    if (nearby_.joinable()) {
+        nearby_.join();  // (the one before has left its loop: it said so under the lock, and reads the list no more)
+    }
+    launcher::start_log().note("nearby: looking near the launcher for the files of " + std::to_string(jobs.size()) + " games");
+    nearby_ = std::thread([this] {
+        const auto all_since = std::chrono::steady_clock::now();
+        const std::filesystem::path folder = program_folder_;
+        for (;;) {
+            NearbyJob job;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                if (stopping_ || nearby_queue_.empty()) {
+                    nearby_queue_.clear();
+                    nearby_running_ = false;  // (under the lock: look_nearby sees it ended, or adds before it does)
+                    break;
+                }
+                job = nearby_queue_.front();
+                nearby_queue_.erase(nearby_queue_.begin());
+            }
+            const auto since = std::chrono::steady_clock::now();
+            const std::string path = job.about->find_nearby(folder);
+            launcher::start_log().note("nearby: " + job.name + (path.empty() ? std::string(": none") : ": " + path) + " (" +
+                                       launcher::StartLog::took(since) + ")");
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                if (!path.empty()) {
+                    nearby_found_.push_back({job.which, path});
+                }
+            }
+            nearby_done_++;
+            wake();
+        }
+        launcher::start_log().note("nearby: done (" + launcher::StartLog::took(all_since) + ")");
+        wake();
+    });
+}
+
 // The folder the download was unpacked to (folders.h: the app's own on macOS, the AppImage's), looked in for the
 // games that have no usable file: what each game's description says may be there (Description::find_beside), tried
 // in turn with the game's own check, so that a file it says is good is one Play will start. One thread for all of
@@ -2423,7 +2511,12 @@ void App::look_beside() {
         return;
     }
     beside_running_ = true;
+    beside_done_ = 0;
+    beside_total_ = static_cast<int>(games.size());
+    launcher::start_log().note("beside: looking beside the launcher (" + install.u8string() + ") for the files of " +
+                               std::to_string(games.size()) + " games");
     beside_ = std::thread([this, install, roms, has_roms, games] {
+        const auto all_since = std::chrono::steady_clock::now();
         std::vector<FoundBeside> found;
         // (the roms folder's folders, read once: as a chosen folder is, find_in)
         const std::vector<std::filesystem::path> roms_folders = has_roms ? recomp::FoldersWithin(roms) : std::vector<std::filesystem::path>();
@@ -2431,6 +2524,8 @@ void App::look_beside() {
             if (stopping_) {
                 break;
             }
+            const auto since = std::chrono::steady_clock::now();
+            const size_t found_before = found.size();
             std::vector<std::filesystem::path> tries;
             if (about->find_beside) {
                 tries = about->find_beside(install);
@@ -2465,7 +2560,14 @@ void App::look_beside() {
                     break;
                 }
             }
+            launcher::start_log().note("beside: " + slots_[which]->name + ": " +
+                                       (found.size() > found_before ? found.back().path : std::string("none")) + " (" +
+                                       std::to_string(tries.size()) + " tried, " + launcher::StartLog::took(since) + ")");
+            beside_done_++;
+            wake();
         }
+        launcher::start_log().note("beside: done, " + std::to_string(found.size()) + " found (" +
+                                   launcher::StartLog::took(all_since) + ")");
         {
             std::lock_guard<std::mutex> lock(mutex_);
             beside_found_ = std::move(found);
@@ -3097,28 +3199,48 @@ void App::frame() {
     }
     // A game whose file was remembered and is not one it can play: the port may know of one near the program (a
     // build inside the source tree), and then of one in the folder the download was unpacked to. Both are looked
-    // for once, when no check is going on, so that the answer is about the file the game will have.
-    for (size_t which = 0; which < slots_.size(); which++) {
-        Slot& one = *slots_[which];
-        if (!one.about->game_page || !one.about->find_nearby || one.nearby_tried || one.checking || !one.has_program()) {
-            continue;  // (a game whose program is not here: nothing to look for it, and a collection has dozens; each
-                       // look reads the sets it finds, on this thread)
-        }
-        bool usable = false;
+    // for once, when no check is going on, so that the answer is about the file the game will have. The look near
+    // the program is on a thread of its own (look_nearby): it reads the sets it finds, and with a collection's dozens
+    // of games on a slow disk that held the window still for minutes.
+    {
+        std::vector<std::pair<size_t, std::string>> nearby_found;
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            usable = !one.file_path.empty() && one.file.usable();
+            nearby_found.swap(nearby_found_);
         }
-        if (usable) {
-            continue;
+        for (const auto& [which, path] : nearby_found) {
+            Slot& one = *slots_[which];
+            bool usable = false;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                usable = !one.file_path.empty() && one.file.usable();
+            }
+            if (!usable && !one.checking) {
+                use_game_file(which, path);
+            }
         }
-        one.nearby_tried = true;
-        std::string nearby = one.about->find_nearby(program_folder_);
-        if (!nearby.empty()) {
-            use_game_file(which, nearby);
+        std::vector<NearbyJob> wanted;
+        for (size_t which = 0; which < slots_.size(); which++) {
+            Slot& one = *slots_[which];
+            if (!one.about->game_page || !one.about->find_nearby || one.nearby_tried || one.checking || !one.has_program()) {
+                continue;  // (a game whose program is not here: nothing to look for it, and a collection has dozens)
+            }
+            bool usable = false;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                usable = !one.file_path.empty() && one.file.usable();
+            }
+            if (usable) {
+                continue;
+            }
+            one.nearby_tried = true;
+            wanted.push_back({which, one.about, one.name});
+        }
+        if (!wanted.empty()) {
+            look_nearby(std::move(wanted));
         }
     }
-    if (beside_wanted_ && !beside_started_ &&
+    if (beside_wanted_ && !beside_started_ && !nearby_running_ &&
         std::none_of(slots_.begin(), slots_.end(), [](const auto& one) { return one->checking.load(); })) {
         look_beside();
     }
@@ -10507,14 +10629,36 @@ void App::library_grid(float width) {
         }
         ImGui::SetCursorScreenPos(ImVec2(start.x, start.y + line_y + px(6)));
     }
-    // Games appear immediately while any uncached ROM sets finish checking in the background.
+    // Games appear immediately while any uncached ROM sets finish checking in the background: what is going on behind
+    // the window, a line each, with how far it has got (on a slow disk some take minutes, and a line that only said
+    // it was busy did not say whether it was getting anywhere)
     const bool any_checking = std::any_of(slots_.begin(), slots_.end(), [](const auto& one) { return one->checking.load(); });
+    if (!any_checking) {
+        checks_started_ = 0;  // (the next checks count from none: only this thread starts them)
+        checks_done_ = 0;
+    }
+    std::vector<std::string> working;
+    const auto of = [](int done, int total) { return std::to_string(std::min(done, total)) + " / " + std::to_string(total); };
+    if (nearby_running_) {
+        working.push_back(TrFormat("Looking near the launcher for ROM sets ({})", {of(nearby_done_, nearby_total_)}));
+    }
     if (any_checking) {
+        working.push_back(TrFormat("Checking games ({})", {of(checks_done_, checks_started_)}));
+    }
+    if (features_loading_) {
+        working.push_back(TrFormat("Reading each game's settings ({})", {of(features_done_, features_total_)}));
+    }
+    if (beside_running_) {
+        working.push_back(TrFormat("Looking beside the launcher for ROM sets ({})", {of(beside_done_, beside_total_)}));
+    }
+    if (!working.empty()) {
         ui::gap(6);
-        const ImVec2 at = ImGui::GetCursorScreenPos();
-        ui::spinner(at + ImVec2(px(8), px(8)), px(6.5f), p.accent);
-        ImGui::SetCursorScreenPos(at + ImVec2(px(24), 0));
-        ui::text(Tr("Checking games…"), Font::Regular, ui::size::kDetail, p.secondary);
+        for (const std::string& line : working) {
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            ui::spinner(at + ImVec2(px(8), px(8)), px(6.5f), p.accent);
+            ImGui::SetCursorScreenPos(at + ImVec2(px(24), 0));
+            ui::text(line.c_str(), Font::Regular, ui::size::kDetail, p.secondary);
+        }
         ui::gap(6);
     }
     // (no game set up yet: the way to find them, over every game the collection has, dimmed, so a new player sees

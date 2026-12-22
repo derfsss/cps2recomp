@@ -390,7 +390,10 @@ struct Files {
     void AddFolder(const std::filesystem::path& folder) {
         std::error_code error;
         for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(folder, error)) {
-            if (error || !entry.is_regular_file(error) || entry.file_size(error) > (64u << 20)) {
+            // (an archive is never one of the set's files: a rom folder of zips is not read through, which takes
+            // minutes for each game on a slow disk; its name is looked at first, which needs no disk access)
+            if (error || recomp::HasArchiveEnding(entry.path().filename().u8string()) || !entry.is_regular_file(error) ||
+                entry.file_size(error) > (64u << 20)) {
                 continue;
             }
             std::vector<uint8_t> data;
