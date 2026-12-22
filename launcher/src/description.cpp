@@ -115,6 +115,7 @@ const char* released_of(const GameInfo& game) {
     return kept.back().c_str();
 }
 const GameInfo* game_of_id(const std::string& id);
+launcher::FileCheck check_any_release(const GameInfo& game, const std::string& path);
 // The ids in a list of them (game.cfg's guests)
 std::vector<std::string> ids_in(const char* list) {
     std::vector<std::string> ids;
@@ -532,7 +533,13 @@ launcher::Description describe_game(const GameInfo& game) {
     d.file_filter = {"ROM set (zip, 7z or rar)", "zip;7z;rar"};
     d.file_key = "rom";
     d.file_versions = "Region";
+#ifdef LAUNCHER_COLLECTION
+    // (a patched set's older releases are rows of the table with its id: the one game, whose set is any of them, the
+    // first whose files are there)
+    d.check = [game](const std::string& path) { return check_any_release(game, path); };
+#else
     d.check = [game](const std::string& path) { return check_rom_set(game, path); };
+#endif
     d.check_on_thread = true;  // (a folder of loose files is read whole)
     d.find_nearby = [game](const std::filesystem::path& folder) { return rom_set_nearby(game, folder); };
     d.candidates = [game](const std::filesystem::path& folder) { return rom_set_candidates(game, folder); };
@@ -703,6 +710,24 @@ const port::BoundTable& shared_table() {
     return table;
 }
 // The collection's game of this id
+// The game's set checked as each of its rows has it (a patched set's older releases have its id too): the first that
+// is usable, else the game's own answer
+launcher::FileCheck check_any_release(const GameInfo& game, const std::string& path) {
+    launcher::FileCheck first = check_rom_set(game, path);
+    for (const GameInfo& other : kGames) {
+        if (first.usable()) {
+            break;
+        }
+        if (&other != &game && std::string(other.id) == game.id) {
+            launcher::FileCheck older = check_rom_set(other, path);
+            if (older.usable()) {
+                return older;
+            }
+        }
+    }
+    return first;
+}
+
 const GameInfo* game_of_id(const std::string& id) {
     for (const GameInfo& game : kGames) {
         if (id == game.id) {
@@ -759,8 +784,13 @@ const launcher::Collection& launcher::describe_collection() {
         c.find_detail = "Finds each game's ROM set in a folder of them, and in the folders inside it, by the set's name (sfa2u.zip, sfa2u.7z or sfa2u.rar, say).";
 #endif
         for (const GameInfo& game : kGames) {
-            c.games.push_back({game.id, game.name, game.exe, "", describe_game(game), *game.series ? game.series : nullptr, nullptr, nullptr,
-                               nullptr, *game.mod_of ? game.mod_of : nullptr});
+            // (a patched set's older releases: in its own row, whose check takes them too)
+            if (game_of_id(game.id) != &game) {
+                continue;
+            }
+            c.games.push_back({game.id, game.name, game.exe, "", describe_game(game), *game.series ? game.series : nullptr});
+            // (the rest by name: recomp-common puts new fields among them, as hardware before mod_of)
+            c.games.back().mod_of = *game.mod_of ? game.mod_of : nullptr;
             c.games.back().genre = *game.genre ? game.genre : nullptr;
             c.games.back().released = released_of(game);
             c.games.back().mod_author = *game.mod_author ? game.mod_author : nullptr;
