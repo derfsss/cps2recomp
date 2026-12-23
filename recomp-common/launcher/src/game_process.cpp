@@ -30,6 +30,9 @@ extern char** environ;
 #endif
 
 GameProcess::~GameProcess() {
+#ifdef __amigaos4__
+    wait();  // (a thread there goes on after its program has ended, in memory that is no longer its own)
+#endif
     if (waiter_.joinable()) {
         waiter_.detach();
     }

@@ -3,8 +3,8 @@
 //
 //   <launcher>-run PROGRAM [ARGUMENTS]
 //
-// AmigaOS 4.1 (up to Final Edition Update 3) keeps the code of every program it loads, one copy for each different
-// file, until the next restart, and has about 240 MB in all for programs' code. A game's is 15 to 35 MB, so after a
+// AmigaOS 4.1 (up to Final Edition Update 3) keeps the code of a program after it ends, one copy for each different
+// file, also when that memory runs out, and has about 240 MB in all for programs' code. A game's is 15 to 35 MB, so after a
 // dozen or so different games nothing big started any more ("file is not executable"). Memory elf.library gets from a
 // hook of the caller's is given back, so the game is loaded here with elf.library and such a hook. This program is a
 // small one of its own, not part of the launcher, because the game runs in its process.

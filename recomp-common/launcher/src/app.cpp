@@ -1306,6 +1306,12 @@ App::App(SDL_Window* window, const std::function<void(const std::string&)>& wait
     launcher::start_log().note("the window shows the games; what follows goes on behind it");
 }
 
+void App::wait_for_games() {
+    for (auto& one : slots_) {
+        one->game.wait();
+    }
+}
+
 App::~App() {
     for (auto& [id, picture] : pictures_) {
         if (picture.texture) {
